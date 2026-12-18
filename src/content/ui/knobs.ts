@@ -1,0 +1,107 @@
+import { FX, PAD_DEF, attackSec, clamp, cutoffHz, decaySec, fadeSec, fmt, lfoHz, releaseSec } from '../config';
+import { LEARN, S } from '../state';
+import { updateFx } from '../engine';
+import { padRegion } from '../voices';
+import { changed } from '../projects';
+import { $, $$ } from './panel';
+import { renderPads } from './pads';
+
+// ---------------- knobs (shared by PAD and FX)
+export function makeKnob(wrap, { label, min, max, get, set, fmt: f, def, id, learnLabel }) {
+  const k = document.createElement('div');
+  k.className = 'knob';
+  if (id) k.dataset.learn = id;
+  k.innerHTML = `<div class="cap"><i></i></div><span class="lbl">${label}</span><em class="lcdbox"></em>`;
+  const cap = k.querySelector('.cap') as HTMLElement;
+  // a screen reader and the keyboard see a slider: Tab to it, arrows / Page Up / Page Down / Home / End
+  cap.tabIndex = 0;
+  cap.setAttribute('role', 'slider');
+  cap.setAttribute('aria-label', learnLabel || label);
+  cap.setAttribute('aria-valuemin', String(min));
+  cap.setAttribute('aria-valuemax', String(max));
+  const render = () => {
+    const v = get();
+    cap.style.transform = `rotate(${-135 + (270 * (v - min)) / (max - min)}deg)`;
+    k.querySelector('em').textContent = f(v);
+    cap.setAttribute('aria-valuenow', String(v));
+    cap.setAttribute('aria-valuetext', f(v));
+  };
+  const setV = (v) => { v = clamp(Math.round(v), min, max); if (v === get()) return; set(v); render(); };
+  cap.addEventListener('keydown', (e) => {
+    const big = Math.max(1, Math.round((max - min) / 10)), small = e.shiftKey ? big : 1;
+    const to = { ArrowUp: get() + small, ArrowRight: get() + small, ArrowDown: get() - small, ArrowLeft: get() - small,
+      PageUp: get() + big, PageDown: get() - big, Home: min, End: max }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    setV(to);
+  });
+  cap.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    try { cap.setPointerCapture(e.pointerId); } catch (er) { /* synthetic */ }
+    const y0 = e.clientY, v0 = get();
+    const mv = (ev) => setV(v0 + ((y0 - ev.clientY) / 140) * (max - min));
+    const up = () => {
+      cap.removeEventListener('pointermove', mv);
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => cap.removeEventListener(t, up));
+    };
+    cap.addEventListener('pointermove', mv);
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => cap.addEventListener(t, up));
+  });
+  cap.addEventListener('dblclick', () => setV(def));
+  cap.addEventListener('wheel', (e) => { e.preventDefault(); setV(get() + (e.deltaY < 0 ? 1 : -1) * Math.max(1, (max - min) / 50)); }, { passive: false });
+  wrap.appendChild(k);
+  if (id) LEARN.set(id, { label: learnLabel || label, kind: 'cont', apply: (v) => setV(min + v * (max - min)) });
+  return { render };
+}
+const pct = (v) => `${v}%`;
+const khz = (v) => `${(FX.toneHz(v) / 1000).toFixed(1)}K`;
+const ms = (s) => (s >= 1 ? `${s.toFixed(1)}S` : `${Math.round(s * 1000)}MS`);
+export const fxKnobs = [];
+// [parameter, label, min, max, how to show the value]
+type KnobSpec = [string, string, number, number, (v: number) => string];
+const FX_KNOBS: Record<string, KnobSpec[]> = {
+  sat: [['drive', 'DRIVE', 0, 100, pct], ['tone', 'TONE', 0, 100, khz], ['bits', 'BITS', 4, 16, (v) => (v >= 16 ? 'OFF' : `${v}BIT`)]],
+  lofi: [['crackle', 'CRACKLE', 0, 100, pct], ['hiss', 'HISS', 0, 100, pct], ['wow', 'WOW', 0, 100, pct], ['flutter', 'FLUTTER', 0, 100, pct]],
+  delay: [['div', 'TIME', 0, 5, (v) => FX.DIVS[v][0]], ['feedback', 'FDBK', 0, 90, pct], ['tone', 'TONE', 0, 100, khz], ['mix', 'MIX', 0, 100, pct]],
+  reverb: [['size', 'SIZE', 0, 100, (v) => `${FX.reverbSeconds(v).toFixed(1)}S`], ['tone', 'TONE', 0, 100, khz], ['mix', 'MIX', 0, 100, pct]],
+  side: [['depth', 'DEPTH', 0, 100, pct], ['release', 'RELEASE', 0, 100, (v) => ms(0.04 + (v / 100) * 0.56)]],
+};
+const padKnobs = [];
+const PAD_KNOBS: Record<string, KnobSpec[]> = {
+  lvl: [['tune', 'TUNE', -24, 24, (v) => `${v > 0 ? '+' : ''}${v}ST`], ['vol', 'VOLUME', 0, 150, pct], ['pan', 'PAN', -100, 100, (v) => (v === 0 ? 'C' : v < 0 ? `L${-v}` : `R${v}`)]],
+  env: [['attack', 'ATTACK', 0, 100, (v) => ms(attackSec(v))], ['decay', 'DECAY', 0, 100, (v) => (v >= 100 ? 'HOLD' : ms(decaySec(v)))], ['release', 'RELEASE', 0, 100, (v) => ms(releaseSec(v))], ['fadeOut', 'FADE OUT', 0, 100, (v) => (v ? ms(fadeSec(v)) : 'OFF')]],
+  flt: [['cutoff', 'CUTOFF', 0, 100, (v) => (v >= 100 ? 'OPEN' : `${(cutoffHz(v) / 1000).toFixed(1)}K`)], ['reso', 'RESO', 0, 100, pct], ['fenv', 'ENV', -100, 100, (v) => `${v > 0 ? '+' : ''}${v}`],
+    ['lfoRate', 'LFO RATE', 0, 100, (v) => `${lfoHz(v).toFixed(1)}HZ`], ['lfoAmt', 'LFO AMT', 0, 100, pct]],
+};
+export function renderPadPage() {
+  const i = S.editPad;
+  const P = S.padParams[i];
+  const reg = padRegion(i);
+  const len = reg && S.procBuf ? ((reg[1] - reg[0]) * S.procBuf.duration) / Math.pow(2, P.tune / 12) : 0;
+  $('.pad-title').textContent = `PAD ${String(i + 1).padStart(2, '0')}${len ? ` · ${fmt(len)}` : S.src ? ' · EMPTY (ADD CHOPS)' : ''}`;
+  $$('.pm').forEach((b) => b.classList.toggle('on', b.dataset.mode === P.mode));
+  $$('.pc').forEach((b) => b.classList.toggle('sel', +b.dataset.choke === P.choke));
+  $('.prev').classList.toggle('on', P.reverse);
+  padKnobs.forEach((k) => k.render());
+  renderPads();
+}
+
+export function initUiKnobs() {
+  Object.entries(FX_KNOBS).forEach(([mod, list]) => {
+    const wrap = $(`.module[data-mod="${mod}"] .knobs`);
+    list.forEach(([param, label, min, max, f]) => fxKnobs.push(makeKnob(wrap, {
+      label, min, max, fmt: f, def: FX.DEFAULTS[mod][param], id: `fx.${mod}.${param}`, learnLabel: `${mod.toUpperCase()} ${label}`,
+      get: () => S.fx[mod][param],
+      set: (v) => { S.fx[mod][param] = v; updateFx(); changed(); },
+    })));
+  });
+  Object.entries(PAD_KNOBS).forEach(([grp, list]) => {
+    const wrap = $(`.knobs[data-grp="${grp}"]`);
+    list.forEach(([param, label, min, max, f]) => padKnobs.push(makeKnob(wrap, {
+      label, min, max, fmt: f, def: PAD_DEF[param], id: `pad.${param}`, learnLabel: `PAD ${label}`,
+      get: () => S.padParams[S.editPad][param],
+      set: (v) => { S.padParams[S.editPad][param] = v; if (param === 'tune') renderPadPage(); changed(); },
+    })));
+  });
+}

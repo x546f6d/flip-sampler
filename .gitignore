@@ -1,0 +1,5 @@
+node_modules/
+tests/output/
+tests/.cache/
+dist/
+*.zip

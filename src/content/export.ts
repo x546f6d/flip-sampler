@@ -1,0 +1,213 @@
+import type { StepOpts, Target } from './types';
+import { DR, DSP, FX, KEYS, ROWS, STEMS, clamp, releaseSec, slug } from './config';
+import { S, curPat } from './state';
+import { buildMix, resumeAudio, target } from './engine';
+import { loadSample, snapshot } from './capture';
+import { padRegion, playBuf, playPad } from './voices';
+import { ALL, eventsAt, locate, patSteps, scheduleStep, songOn, stepDur, stepHits, stopBeat, swingOffset } from './sequencer';
+import { currentKey } from './keys';
+import { lcdMsg, syncBeatControls, toast } from './ui/updaters';
+
+// ================================================================ rendering / export
+export function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.style.display = 'none';
+  document.documentElement.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+}
+export const wavBytes = (ch) => DSP.encodeWav(ch, S.sr);
+const wavBlob = (ch) => new Blob([wavBytes(ch)], { type: 'audio/wav' });
+const tag = () => slug(S.name);
+const settingsTag = () => (S.pitch ? `_${S.pitch > 0 ? '+' : ''}${S.pitch}st` : '') + (S.speed !== 100 ? `_${S.speed}pct` : '');
+const exportSteps = () => (songOn() ? S.song.chain.reduce((a, l) => a + patSteps(S.patterns[l]), 0) : Math.max(patSteps(curPat()), S.exportBars * 16));
+const lengthLabel = () => (songOn() ? 'song' : `${exportSteps() / 16}bars`);
+
+async function renderBeat(steps, opts, { fold = true, noise = true } = {}) {
+  await resumeAudio();
+  if (!S.kitBuffers.length) S.kitBuffers = await DR.loadKit(S.ctx, S.kitId === 'custom' ? 'boombap' : S.kitId);
+  const sr = S.sr;
+  const loopLen = steps * stepDur();
+  const tail = 2.5 + FX.tailSeconds(S.fx, S.bpm);
+  const oc = new OfflineAudioContext(2, Math.ceil((loopLen + tail) * sr), sr);
+  const mix = buildMix(oc, true, noise, fold ? loopLen : undefined);
+  const tgt = target(oc, mix);
+  for (let g = 0; g < steps; g++) scheduleStep(tgt, g, g * stepDur() + 0.0005, opts);
+  const buf = await oc.startRendering();
+  const n = Math.round(loopLen * sr);
+  return DSP.getChannels(buf).map((d) => {
+    const o = new Float32Array(fold ? n : d.length);
+    if (fold) for (let i = 0; i < d.length; i++) o[i % n] += d[i]; // fold the tail back in: seamless loop
+    else o.set(d);
+    for (let i = 0; i < o.length; i++) o[i] = clamp(o[i], -1, 1);
+    return o;
+  });
+}
+async function renderSampleFx() {
+  const buf = S.procBuf;
+  if (!S.fx.route.sample || !FX.anyOn(S.fx)) return DSP.getChannels(buf);
+  const oc = new OfflineAudioContext(2, Math.ceil((buf.duration + FX.tailSeconds(S.fx, S.bpm)) * S.sr), S.sr);
+  const mix = buildMix(oc, true);
+  mix.buses.sample.g.gain.value = 1;
+  playBuf(oc, buf, mix.sampleBus, 0);
+  const out = await oc.startRendering();
+  return DSP.getChannels(out).map((d) => d.map((v) => clamp(v, -1, 1)));
+}
+// one pad, exactly as it sounds (tune / filter / envelope), no FX
+export async function renderPad(i: number): Promise<Float32Array[]> {
+  const P = S.padParams[i];
+  const reg = padRegion(i);
+  if (!S.procBuf || !reg) throw new Error('Pad has no chop.');
+  const natural = ((reg[1] - reg[0]) * S.procBuf.duration) / Math.pow(2, P.tune / 12);
+  const oc = new OfflineAudioContext(2, Math.ceil((natural + releaseSec(P.release) * 2 + 0.1) * S.sr), S.sr);
+  const tgt: Target = { ctx: oc, drumBus: oc.destination, sampleBus: oc.destination, v: { choke: {} } };
+  playPad(tgt, i, 0, { vel: 1, len: P.mode === 'loop' ? natural : null });
+  const ch = DSP.getChannels(await oc.startRendering());
+  return DSP.trimSilence(ch, S.sr, 0.0005) || ch;
+}
+const isSilent = (ch) => ch.every((d) => { for (let i = 0; i < d.length; i += 31) if (Math.abs(d[i]) > 0.0008) return false; return true; });
+const GM = (label, ri) => {
+  const l = (label || '').toLowerCase();
+  if (ri === 0) return 36;
+  if (ri === 2) return 42;
+  if (ri === 3) return 46;
+  if (/clap/.test(l)) return 39;
+  if (/rim|stick/.test(l)) return 37;
+  if (/snap/.test(l)) return 39;
+  if (/shak|mara/.test(l)) return 70;
+  return ri === 1 ? 38 : 75;
+};
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const noteName = (n) => `${NOTE_NAMES[n % 12].replace('#', 's')}${Math.floor(n / 12) - 2}`;
+function midiPack() {
+  const steps = exportSteps();
+  const spb = 60 / S.bpm;
+  const drums = [], chops = [];
+  for (let g = 0; g < steps; g++) {
+    const L = locate(g, false);
+    const pat = L.pat, local = L.local;
+    const sw = (key, posF) => swingOffset(pat, key, posF);
+    ROWS.forEach((r, ri) => {
+      const v = pat.rows[r][local];
+      const hits = v ? stepHits(pat, r, ri, local, g, v === 2 ? 1 : 0.45) : null;
+      if (hits) hits.forEach(([dt, vel]) => drums.push({ t: Math.max(0, g + sw(r, local) + dt) / 4, d: 0.25 / hits.length, n: GM(S.labels[ri], ri), v: Math.min(1, vel) }));
+    });
+    const c = pat.chops[local];
+    const chopLen = (i) => { const reg = padRegion(i); return reg && S.procBuf ? Math.min(8, ((reg[1] - reg[0]) * S.procBuf.duration) / Math.pow(2, S.padParams[i].tune / 12) / spb) : 0.5; };
+    const ch = c && padRegion(c - 1) ? stepHits(pat, 'chops', ROWS.length, local, g, 1) : null;
+    if (ch) ch.forEach(([dt, vel]) => chops.push({ t: Math.max(0, g + sw('chops', local) + dt) / 4, d: ch.length > 1 ? 0.25 / ch.length : chopLen(c - 1), n: 36 + c - 1, v: Math.min(1, vel) }));
+    eventsAt(pat, local).forEach((e) => {
+      const t = (g - local + e.t + sw(e.k === 'drum' ? ROWS[e.i] : 'chops', e.t)) / 4;
+      if (e.k === 'drum') drums.push({ t, d: 0.25, n: GM(S.labels[e.i], e.i), v: e.v });
+      else chops.push({ t, d: e.len != null ? e.len / 4 : chopLen(e.i), n: 36 + e.i, v: e.v });
+    });
+  }
+  return DSP.makeMidi(S.bpm, [{ name: 'Chops', ch: 0, notes: chops }, { name: 'Drums', ch: 9, notes: drums }], steps / 4);
+}
+
+/** one file for dragging into a DAW: the sample, a pad, the beat, the drums, or the keys (WAV or MIDI) */
+export async function renderFile(kind: string, i = 0): Promise<{ data: BlobPart; name: string; type: string } | null> {
+  const wav = (ch, name) => ({ data: wavBytes(ch), name, type: 'audio/wav' });
+  const bpm = Math.round(S.bpm);
+  if (kind === 'sample') return S.procBuf ? wav(await renderSampleFx(), `${tag()}${settingsTag()}.wav`) : null;
+  if (kind === 'pad') return S.procBuf && padRegion(i) ? wav(await renderPad(i), `${tag()}_chop${String(i + 1).padStart(2, '0')}.wav`) : null;
+  if (kind === 'beat') return wav(await renderBeat(exportSteps(), ALL), `FLIP_beat_${bpm}bpm_${lengthLabel()}.wav`);
+  if (kind === 'drums') return wav(await renderBeat(exportSteps(), { drums: true, mutes: true }), `FLIP_drums_${bpm}bpm_${lengthLabel()}.wav`);
+  if (!S.keys.result) return null;
+  const k = slug(KEYS.keyName(currentKey()));
+  if (kind === 'keys') return wav(await renderBeat(Math.max(S.keys.result.bars * 16, exportSteps()), { keys: true }), `FLIP_keys_${k}_${bpm}bpm.wav`);
+  if (kind === 'midi') return { data: KEYS.midiFile(S.keys.result, S.bpm, S.keys.layers), name: `FLIP_keys_${k}_${bpm}bpm.mid`, type: 'audio/midi' };
+  return null;
+}
+
+export async function doExport(kind) {
+  try {
+    if (kind === 'kit') {
+      await resumeAudio();
+      if (!S.kitBuffers.length) S.kitBuffers = await DR.loadKit(S.ctx, S.kitId === 'custom' ? 'boombap' : S.kitId);
+      const kitName = S.kitId === 'custom' ? 'Custom' : DR.KITS[S.kitId].name;
+      const files = S.kitBuffers.map((b, i) => ({ name: `${slug(kitName)}_${i + 1}_${slug(S.labels[i])}.wav`, data: DSP.encodeWav(DSP.getChannels(b), b.sampleRate) }));
+      download(DSP.makeZip(files), `FLIP_${slug(kitName)}_kit.zip`);
+      return toast('Drum kit exported.');
+    }
+    if (kind === 'beat' || kind === 'drums') {
+      const ch = await renderBeat(exportSteps(), kind === 'beat' ? ALL : { drums: true, mutes: true });
+      download(wavBlob(ch), `FLIP_${kind}_${Math.round(S.bpm)}bpm_${lengthLabel()}.wav`);
+      return toast(`${kind === 'beat' ? 'Beat' : 'Drums'} exported (${songOn() ? 'whole song' : `${exportSteps() / 16} bars`}, loop-ready).`);
+    }
+    if (kind === 'tracks') {
+      const steps = exportSteps();
+      const parts: [string, StepOpts][] = ROWS.map((r, ri): [string, StepOpts] => [`${ri + 1}_${slug(S.labels[ri])}`, { drums: true, drumRow: ri }])
+        .concat([['7_chops', { chops: true }], ['8_sample_loop', { loop: true }], ['9_keys', { keys: true }]] as [string, StepOpts][]);
+      const files = [];
+      for (const [name, opts] of parts) {
+        lcdMsg(`RENDERING ${name.toUpperCase()}…`, true);
+        const ch = await renderBeat(steps, opts, { noise: false });
+        if (!isSilent(ch)) files.push({ name: `${name}.wav`, data: wavBytes(ch) });
+      }
+      if (S.fx.lofi.on && (S.fx.lofi.crackle || S.fx.lofi.hiss)) files.push({ name: '10_vinyl_noise.wav', data: wavBytes(await renderBeat(steps, {})) });
+      download(DSP.makeZip(files), `FLIP_tracks_${Math.round(S.bpm)}bpm_${lengthLabel()}.zip`);
+      return toast(`${files.length} track stems exported. They line up from bar 1 in any DAW.`);
+    }
+    if (kind === 'midipack') {
+      await resumeAudio();
+      const files = [{ name: `FLIP_beat_${Math.round(S.bpm)}bpm.mid`, data: midiPack() }];
+      if (S.procBuf) {
+        for (let i = 0; i <= S.markers.length; i++) files.push({ name: `chops/${noteName(36 + i)}_${36 + i}_chop${String(i + 1).padStart(2, '0')}.wav`, data: wavBytes(await renderPad(i)) });
+      }
+      if (!S.kitBuffers.length) S.kitBuffers = await DR.loadKit(S.ctx, S.kitId === 'custom' ? 'boombap' : S.kitId);
+      S.kitBuffers.forEach((b, ri) => { const n = GM(S.labels[ri], ri); files.push({ name: `drums/GM${n}_${slug(S.labels[ri])}.wav`, data: DSP.encodeWav(DSP.getChannels(b), b.sampleRate) }); });
+      download(DSP.makeZip(files), `FLIP_MIDI_pack_${Math.round(S.bpm)}bpm.zip`);
+      return toast('MIDI pack exported: chops on C1 and up, drums on GM notes, plus all the WAVs.');
+    }
+    if (kind === 'keys' || kind === 'midi') {
+      if (!S.keys.result) return toast('Go to KEYS and press GENERATE first.');
+      if (kind === 'midi') {
+        const bytes = KEYS.midiFile(S.keys.result, S.bpm, S.keys.layers);
+        download(new Blob([bytes], { type: 'audio/midi' }), `FLIP_keys_${slug(KEYS.keyName(currentKey()))}_${Math.round(S.bpm)}bpm.mid`);
+        return toast('Keys MIDI exported. Drag it into your DAW.');
+      }
+      const ch = await renderBeat(Math.max(S.keys.result.bars * 16, exportSteps()), { keys: true });
+      download(wavBlob(ch), `FLIP_keys_${slug(KEYS.keyName(currentKey()))}_${Math.round(S.bpm)}bpm.wav`);
+      return toast('Keys exported.');
+    }
+    if (kind === 'stems') {
+      if (!S.stems.result) return toast('Go to STEMS and press SPLIT first.');
+      const files = STEMS.NAMES.map((n) => ({ name: `${slug(S.stems.name)}_${n}.wav`, data: DSP.encodeWav(S.stems.result[n], S.sr) }));
+      download(DSP.makeZip(files), `${slug(S.stems.name)}_stems.zip`);
+      return toast('Stems exported.');
+    }
+    if (kind === 'resample') return resample();
+    if (!S.src) return toast('Sample something first.');
+    if (kind === 'raw') { download(wavBlob(S.src), `${tag()}_raw.wav`); return toast('Raw capture exported.'); }
+    if (!S.procBuf) return toast('Still processing. Try again in a second.');
+    if (kind === 'sample') {
+      const withFx = S.fx.route.sample && FX.anyOn(S.fx);
+      download(wavBlob(await renderSampleFx()), `${tag()}${settingsTag()}${withFx ? '_fx' : ''}.wav`);
+      return toast(`Sample exported${withFx ? ' with FX' : ''}.`);
+    }
+    if (kind === 'chops') {
+      const files = [];
+      for (let i = 0; i <= S.markers.length; i++) files.push({ name: `${tag()}_chop${String(i + 1).padStart(2, '0')}.wav`, data: wavBytes(await renderPad(i)) });
+      download(DSP.makeZip(files), `${tag()}_chops.zip`);
+      return toast(`${files.length} chop${files.length > 1 ? 's' : ''} exported as they sound on the pads.`);
+    }
+  } catch (e) {
+    console.error('[FLIP]', e);
+    toast('Export failed: ' + e.message);
+  }
+}
+async function resample() {
+  if (S.playing) stopBeat();
+  lcdMsg('RESAMPLING…', true);
+  const steps = songOn() ? exportSteps() : patSteps(curPat());
+  const ch = await renderBeat(steps, ALL);
+  snapshot();
+  S.loopSample = false;
+  syncBeatControls();
+  loadSample(ch, `Resample ${Math.round(S.bpm)}bpm`, { quiet: true, undoable: false });
+  toast('Beat resampled into a new sample. Chop it, pitch it, play it. UNDO brings back the old one.');
+}

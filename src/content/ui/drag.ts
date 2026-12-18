@@ -1,0 +1,92 @@
+// Drag into your DAW: chips you drag straight onto a track in FL Studio, Ableton, Logic... (Chrome, Edge
+// and Brave turn a "DownloadURL" drag into a real file). The file has to exist when the drag starts,
+// so it's rendered as soon as the pointer comes near the chip and kept until something changes.
+import { S } from '../state';
+import { download, renderFile } from '../export';
+
+type Maker = () => Promise<{ data: BlobPart; name: string; type: string } | null>;
+import { padBounds } from '../voices';
+import { $ } from './panel';
+import { lcdMsg } from './updaters';
+
+interface Ready { key: string; url: string; blob: Blob; name: string; type: string }
+const cache = new Map<string, Ready>(); // chip id -> rendered file
+const busy = new Map<string, Promise<Ready | null>>();
+const stamp = (id: string) => `${id}|${S.editVer}|${S.srcVer}|${S.kitVer}`;
+
+function prepare(id: string, make: Maker): Promise<Ready | null> {
+  const key = stamp(id);
+  const have = cache.get(id);
+  if (have && have.key === key) return Promise.resolve(have);
+  if (busy.has(key)) return busy.get(key);
+  const job = make().then((f) => {
+    busy.delete(key);
+    if (!f) return null;
+    const old = cache.get(id);
+    if (old) setTimeout(() => URL.revokeObjectURL(old.url), 60000); // a drop may still be reading it
+    const blob = new Blob([f.data as BlobPart], { type: f.type });
+    const r = { key, url: URL.createObjectURL(blob), blob, name: f.name, type: f.type };
+    cache.set(id, r);
+    return r;
+  }).catch((e) => { busy.delete(key); console.warn('[FLIP] drag render failed', e); return null; });
+  busy.set(key, job);
+  return job;
+}
+
+/** a chip you drag into a DAW (or click to download); make() renders its file */
+export function dragChip(label: string, id: string, make: Maker, title = '', empty = 'SAMPLE SOMETHING FIRST.') {
+  const b = document.createElement('button');
+  b.className = 'k xs dchip';
+  b.textContent = label;
+  b.draggable = true;
+  b.title = title || `Drag ${label} into your DAW, or click to download it`;
+  b.dataset.drag = id;
+  const warm = () => { prepare(id, make); };
+  b.addEventListener('pointerenter', warm);
+  b.addEventListener('focus', warm);
+  b.addEventListener('dragstart', (e) => {
+    const r = cache.get(id);
+    if (!r || r.key !== stamp(id)) {
+      e.preventDefault();
+      warm();
+      lcdMsg('GETTING IT READY… DRAG AGAIN IN A MOMENT.');
+      return;
+    }
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData('DownloadURL', `${r.type}:${r.name}:${r.url}`);
+    e.dataTransfer.setData('text/uri-list', r.url);
+    e.dataTransfer.setData('text/plain', r.name);
+  });
+  b.addEventListener('click', async () => {
+    const r = await prepare(id, make);
+    if (!r) return lcdMsg(empty);
+    download(r.blob, r.name);
+  });
+  return b;
+}
+
+const chip = (label: string, id: string, kind: string, i = 0, title = '') =>
+  dragChip(label, id, () => renderFile(kind, i), title, kind === 'keys' || kind === 'midi' ? 'GENERATE KEYS FIRST.' : 'SAMPLE SOMETHING FIRST.');
+let shown = '';
+export function renderDragChips() {
+  const el = $('.drag-sample');
+  if (!el) return;
+  const sig = `${!!S.procBuf}|${padBounds().length}`;
+  if (sig === shown) return; // keep the chips (and a drag in progress) when nothing about them changed
+  shown = sig;
+  el.innerHTML = '';
+  if (!S.procBuf) { el.innerHTML = '<small class="note">SAMPLE SOMETHING FIRST</small>'; return; }
+  el.appendChild(chip('SAMPLE', 'sample', 'sample', 0, 'Drag the sample (pitch, speed, crunch, FX) into your DAW'));
+  const n = padBounds().length - 1;
+  for (let i = 0; i < n; i++) el.appendChild(chip(String(i + 1), 'pad' + i, 'pad', i, `Drag pad ${i + 1} as it sounds into your DAW`));
+}
+export function initUiDrag() {
+  const beat = $('.drag-beat');
+  beat.appendChild(chip('BEAT', 'beat', 'beat'));
+  beat.appendChild(chip('DRUMS', 'drums', 'drums'));
+  const keys = chip('KEYS', 'keys', 'keys');
+  const midi = chip('KEYS MIDI', 'midi', 'midi');
+  keys.classList.add('pro'); midi.classList.add('pro');
+  beat.appendChild(keys); beat.appendChild(midi);
+  renderDragChips();
+}

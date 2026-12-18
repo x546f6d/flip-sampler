@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>FLIP test track - YouTube</title></head>
+<body style="background:#0f0f0f;color:#fff;font-family:sans-serif;height:1000px;margin:20px">
+<h1 class="title">FLIP test track</h1>
+<video class="html5-main-video" id="v" loop controls style="width:480px;height:120px"></video>
+
+<script>
+// A fake MIDI controller so the tests can play pads, turn knobs and send clock.
+(() => {
+  const input = { name: 'Test Controller', onmidimessage: null };
+  const access = { inputs: new Map([['1', input]]), outputs: new Map(), onstatechange: null };
+  navigator.requestMIDIAccess = async () => access;
+  window.__midiSend = (bytes, ts) => input.onmidimessage && input.onmidimessage({ data: new Uint8Array(bytes), timeStamp: ts == null ? performance.now() : ts });
+})();
+// Stand-in for YouTube's own keyboard shortcuts: records every key that reaches the page.
+window.__pageKeys = [];
+document.addEventListener('keydown', (e) => window.__pageKeys.push(e.key));
+</script>
+<script src="/tests/track.js"></script>
+<!-- the extension's content scripts, in manifest order (inserted by the test runner) -->
+<script src="/tests/load.js"></script>
+</body>
+</html>

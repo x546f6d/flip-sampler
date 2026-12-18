@@ -1,0 +1,149 @@
+import type { Hit, SeqEvent, Target, Voice } from './types';
+import { PERF, Q_OPTS, ROWS, TRACKS } from './config';
+import { S } from './state';
+import { initAudio, resumeAudio, updateNoise } from './engine';
+import { duck, effParams, levelValue, padRegion, playDrum, playPad } from './voices';
+import { audible, locate, patSteps, posNow, startFreeRun, startLoop, stepDur, stopFreeRun, touchPat } from './sequencer';
+import { changed } from './projects';
+import { $$ } from './ui/panel';
+import { flashPad, padEls, renderChopSelector, renderPads } from './ui/pads';
+import { renderPadPage } from './ui/knobs';
+import { renderGrid, renderMutes } from './ui/grid';
+import { renderPerfButtons } from './ui/perform';
+import { animate, stopPreview } from './ui/preview';
+import { drawWave } from './ui/wave';
+
+// ================================================================ live pads, 16 levels, note repeat, recording
+function buildHit(i: number, vel: number): Hit | null {
+  if (S.bank === 'B') return i < ROWS.length && S.kitBuffers[i] ? { k: 'drum', i, pad: i, vel } : null;
+  if (S.levels.on) return padRegion(S.editPad) ? { k: 'chop', i: S.editPad, pad: i, vel, lvl: { p: S.levels.param, x: levelValue(S.levels.param, i) } } : null;
+  return padRegion(i) ? { k: 'chop', i, pad: i, vel } : null;
+}
+export function triggerHit(tgt: Target, h: Hit, when: number, live = false, len?: number): Voice | null {
+  if (h.k === 'drum') {
+    if (h.i === 0) duck(tgt, when);
+    return playDrum(tgt, h.i, when, h.vel);
+  }
+  return playPad(tgt, h.i, when, { vel: h.vel, lvl: h.lvl, live, len: live ? undefined : len });
+}
+// gposF: global position (16ths); stored quantized inside the pattern that is playing there
+export function recordHit(h: Hit, gposF: number, lenSteps?: number): SeqEvent {
+  const base = Math.floor(gposF + 1e-9);
+  const L = locate(base, true);
+  const pat = L.pat;
+  const n = patSteps(pat);
+  const raw = L.local + (gposF - base);
+  const q = Q_OPTS[S.rec.q][1];
+  const qRaw = q ? Math.round(raw / q) * q : raw;
+  let local = ((qRaw % n) + n) % n;
+  if (local > n - 1e-6) local = 0;
+  const e: SeqEvent = { t: +local.toFixed(4), k: h.k, i: h.i, v: +h.vel.toFixed(2), take: S.rec.take, recAt: base - L.local + qRaw };
+  if (h.lvl) e.lvl = h.lvl;
+  if (lenSteps != null) e.len = lenSteps;
+  pat.events.push(e);
+  touchPat(pat);
+  renderGrid();
+  changed();
+  return e;
+}
+// pads pressed while the audio engine is waking up; a release in that time must not be lost
+const waking = new Set();
+export async function padDown(i, vel, key, solo = false) {
+  if (!S.ctx) initAudio();
+  let letGo = false;
+  if (S.ctx.state !== 'running') {
+    if (waking.has(key)) return;
+    waking.add(key);
+    await resumeAudio();
+    letGo = !waking.has(key);
+    waking.delete(key);
+  }
+  if (S.held.has(key)) return;
+  if (letGo) { padDownNow(i, vel, key, solo); padUp(key); return; }
+  padDownNow(i, vel, key, solo);
+}
+function padDownNow(i, vel, key, solo) {
+  if (S.bank === 'C') return performDown(i, key, !!solo);
+  const h = buildHit(i, vel);
+  if (!h) return;
+  h.key = key;
+  S.held.set(key, h);
+  padEls[i].classList.add('down');
+  if (h.k === 'chop' && !S.levels.on) selectPad(i);
+  stopPreview();
+  if (S.nr.on) {
+    h.repeat = true;
+    if (!S.playing) startFreeRun();
+  } else {
+    h.voice = triggerHit(S.live, h, S.ctx.currentTime + 0.004, true);
+    if (S.rec.armed && S.playing) h.ev = recordHit(h, posNow());
+    flashPad(i);
+  }
+  updateNoise();
+  animate();
+}
+export function padUp(key) {
+  const h = S.held.get(key);
+  if (!h) { waking.delete(key); return; }
+  S.held.delete(key);
+  padEls[h.pad].classList.remove('down');
+  if (h.perf) { performUp(h); return; }
+  if (h.voice && h.voice.release) h.voice.release(S.ctx.currentTime);
+  if (S.playhead && S.playhead.loop && !S.preview && ![...S.held.values()].some((o) => !o.perf && o.k === 'chop' && effParams(o.i, o.lvl).mode === 'loop')) {
+    S.playhead = null;
+    drawWave();
+  }
+  if (h.ev && h.k === 'chop' && effParams(h.i, h.lvl).mode !== 'oneshot') {
+    h.ev.len = +Math.max(0.25, posNow() - h.ev.recAt).toFixed(3);
+    changed();
+  }
+  if (!S.held.size) stopFreeRun();
+  updateNoise();
+}
+// ---- performance: track mutes, tape stop, stutter (pad bank C + PERFORM strip)
+export const PERF_PADS = { 11: 'tape', 12: 's0', 13: 's1', 14: 's2', 15: 's3' };
+export function toggleMute(tr, solo) {
+  if (solo) S.solo[tr] = !S.solo[tr]; else S.mute[tr] = !S.mute[tr];
+  liveMuteChanged(); renderMutes(); changed();
+}
+export function liveMuteChanged() {
+  if (!S.ctx) return;
+  const now = S.ctx.currentTime;
+  if (!audible('loop') && S.live.v.loop) { try { S.live.v.loop.stop(now + 0.005); } catch (e) { /* noop */ } S.live.v.loop = null; }
+  if (audible('loop') && S.playing && S.loopSample && S.procBuf && !S.live.v.loop) {
+    const cyc = 16 * S.loopBars;
+    const p = posNow();
+    const off = (p - Math.floor(p / cyc) * cyc) * stepDur();
+    if (off < S.procBuf.duration - 0.02) startLoop(S.live, now + 0.005, off);
+  }
+}
+function performDown(i, key, solo) {
+  if (i < TRACKS.length) { toggleMute(TRACKS[i], solo); flashPad(i); return; }
+  const what = PERF_PADS[i];
+  if (!what) return;
+  S.held.set(key, { pad: i, perf: what });
+  padEls[i].classList.add('down');
+  perfAction(what, true);
+}
+function performUp(h) { perfAction(h.perf, false); }
+const heldPerf = (what) => [...S.held.values()].some((h) => h.perf === what) || $$(`.hold.on[data-perf="${what}"]`).length > 0;
+export function perfAction(what, down) {
+  if (!S.perf) return;
+  const now = S.ctx.currentTime;
+  if (what === 'tape') { if (down) S.perf.tapeStop(now, 1.1); else if (!heldPerf('tape')) S.perf.tapeRelease(now); }
+  else {
+    const k = +what.slice(1);
+    if (down) {
+      let t0 = now + 0.005;
+      if (S.playing) { const sd = stepDur(); const next = Math.ceil(posNow() - 1e-6); t0 = Math.max(t0, S.anchor.time + (next - S.anchor.pos) * sd); }
+      S.perf.stutter(t0, (60 / S.bpm) * PERF.STUTTERS[k][1]);
+      S.stutKey = what;
+    } else if (S.stutKey === what || ![0, 1, 2, 3].some((j) => heldPerf('s' + j))) S.perf.stutterRelease(now);
+  }
+  renderPerfButtons();
+}
+export function selectPad(i) {
+  if (S.editPad === i) return;
+  S.editPad = i;
+  renderPads(); renderChopSelector(); renderPadPage();
+}

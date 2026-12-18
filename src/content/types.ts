@@ -1,0 +1,68 @@
+// Shapes shared across modules. Most state is inferred from the literal in state.ts; these cover
+// the objects that are built in one place and passed around (hits, voices, sequencer events, options).
+
+/** a 16 LEVELS override: which pad parameter, and the value for this pad */
+export interface Level { p: string; x: number }
+
+/** a sound that is playing and can be let go of */
+export interface Voice {
+  done: boolean;
+  endAt?: number;
+  release(t: number): void;
+  kill(t: number): void;
+}
+
+/** how to play a pad */
+export interface PlayOpts {
+  vel?: number;
+  lvl?: Level | null;
+  len?: number | null; // seconds; gate / loop pads stop after this
+  live?: boolean; // held by a finger: plays until released
+}
+
+/** a recorded pad hit in a pattern */
+export interface SeqEvent {
+  t: number; // position in steps
+  k: 'chop' | 'drum';
+  i: number;
+  v: number;
+  len?: number; // steps, for gate / loop chops
+  lvl?: Level | null;
+  take: number;
+  recAt: number;
+}
+
+/** a pad being held (keyboard, mouse or MIDI) */
+export interface Hit {
+  k: 'chop' | 'drum';
+  i: number;
+  pad: number;
+  vel: number;
+  lvl?: Level | null;
+  key?: string;
+  repeat?: boolean;
+  voice?: Voice | null;
+  ev?: SeqEvent | null;
+  perf?: string;
+}
+
+/** what the sequencer plays at a step */
+export interface StepOpts {
+  drums?: boolean;
+  chops?: boolean;
+  loop?: boolean;
+  keys?: boolean;
+  mutes?: boolean;
+  drumRow?: number;
+  repeatOnly?: boolean;
+}
+
+/** where sound goes: the live mix or an offline render */
+export interface Target {
+  ctx: BaseAudioContext;
+  drumBus: AudioNode;
+  sampleBus: AudioNode;
+  keysBus?: AudioNode;
+  duck?: any;
+  v: { choke: Record<number, Voice[]>; loop?: AudioBufferSourceNode | null; open?: AudioBufferSourceNode | null };
+}

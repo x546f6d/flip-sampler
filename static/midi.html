@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FLIP MIDI bridge</title>
+<style>
+  body{margin:0;font:12px "Helvetica Neue",Arial,sans-serif;background:#cbc8bf;color:#2e2d2a;border-left:10px solid #2b2a28;border-right:10px solid #2b2a28;min-height:100vh;box-sizing:border-box}
+  .wrap{padding:16px}
+  h1{font-size:15px;letter-spacing:.14em;color:#cf3b2d;font-style:italic;margin:0 0 4px}
+  p{font-size:11px;line-height:1.5;color:#5d5b56;margin:6px 0}
+  .lcd{background:linear-gradient(#a7c54a,#8fb03a);border:3px solid #1d1c1b;border-radius:3px;padding:8px;font:700 11px ui-monospace,Menlo,monospace;color:#1e2b0b;min-height:70px;white-space:pre-line}
+  button{font:800 11px "Helvetica Neue",Arial;letter-spacing:.08em;padding:8px 14px;border-radius:3px;border:1px solid #7d1f16;border-bottom-width:3px;background:linear-gradient(#df4a3b,#bf3426);color:#fff;cursor:pointer;margin:8px 0}
+  .led{display:inline-block;width:8px;height:8px;border-radius:50%;background:#6b2a22;margin-right:6px;vertical-align:middle}
+  .led.on{background:#ff3b24;box-shadow:0 0 6px #ff3b24}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>FLIP · MIDI BRIDGE</h1>
+  <p>Keep this small window open. It passes your MIDI controller to FLIP on your YouTube tabs.</p>
+  <button id="go">CONNECT MIDI</button>
+  <div class="lcd" id="lcd">PRESS CONNECT MIDI</div>
+  <p><span class="led" id="led"></span>MIDI activity</p>
+</div>
+<script src="midi-bridge.js"></script>
+</body>
+</html>

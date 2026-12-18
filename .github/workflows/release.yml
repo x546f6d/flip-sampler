@@ -1,0 +1,33 @@
+name: release
+# Push a tag like v1.7.0 and this builds the extension and attaches flip-sampler-v1.7.0.zip
+# (the contents of dist/, ready for "Load unpacked") to a GitHub release.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - uses: actions/cache@v4
+        with:
+          path: tests/.cache
+          key: demucs-1.0.0
+      - run: npm test
+      - run: npm run test:extension
+      - name: Check the tag matches the manifest and package versions
+        run: |
+          v=$(node -p "require('./dist/manifest.json').version")
+          pv=$(node -p "require('./package.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] && [ "$v" = "$pv" ] || { echo "Tag $GITHUB_REF_NAME, manifest $v, package $pv"; exit 1; }
+      - run: cd dist && zip -r "../flip-sampler-$GITHUB_REF_NAME.zip" .
+      - run: gh release create "$GITHUB_REF_NAME" "flip-sampler-$GITHUB_REF_NAME.zip" --title "FLIP $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
