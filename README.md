@@ -1,6 +1,6 @@
 # FLIP Sampler
 
-A vintage-hardware-style sampler for YouTube. Play any video, grab the audio, chop it onto pads,
+A YouTube sampler inspired by the look of the AKAI MPC 2000. Play any video, grab the audio, chop it onto pads,
 pitch it, change its speed, put drums under it and export WAVs.
 Works in Chrome, Brave and Edge (any Chromium browser).
 
@@ -23,7 +23,7 @@ Works in Chrome, Brave and Edge (any Chromium browser).
 FLIP opens in **simple mode**: just SAMPLE, BEAT and DISK with the essential controls. Press **PRO** in the
 top bar to show everything below (pad editing, stems, FX, keys, MIDI, live recording, song mode, perform FX).
 
-The panel works like an old hardware sampler: a green LCD shows your sample and messages, eight
+Styled after the AKAI MPC 2000: a green LCD shows your sample and messages, eight
 navy mode keys switch pages, and the dark transport bar under them is always there:
 **PLAY**, **REC** (records pad hits into the pattern), **TAP** tempo, **BPM**, **CLICK** (metronome) and **SONG**.
 
