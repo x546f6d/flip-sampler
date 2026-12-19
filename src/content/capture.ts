@@ -4,6 +4,7 @@ import { S } from './state';
 import { ensureCapture, findVideo, resumeAudio, videoTitle } from './engine';
 import { process } from './process';
 import { stopStemPreview } from './stems';
+import { stopCratePreview } from './crate';
 import { changed } from './projects';
 import { $ } from './ui/panel';
 import { renderPads, renderRecent } from './ui/pads';
@@ -46,7 +47,11 @@ export async function grabLast() {
   const n = S.ringFilled;
   const start = (S.ringPos - n + len) % len;
   const ch = [new Float32Array(n), new Float32Array(n)];
-  for (let c = 0; c < 2; c++) for (let i = 0; i < n; i++) ch[c][i] = S.ring[c][(start + i) % len];
+  const first = Math.min(n, len - start);
+  for (let c = 0; c < 2; c++) {
+    ch[c].set(S.ring[c].subarray(start, start + first), 0);
+    if (first < n) ch[c].set(S.ring[c].subarray(0, n - first), first);
+  }
   const trimmed = DSP.trimSilence(ch, S.sr);
   if (!trimmed) return toast('The last seconds were silent.');
   const v = S.video;
@@ -58,6 +63,7 @@ export const snapshot = () => checkpoint();
 export function loadSample(ch, name, { recent = true, undoable = true, quiet = false, keepSel = null } = {}) {
   stopPreview();
   stopStemPreview();
+  stopCratePreview();
   if (undoable) snapshot();
   S.src = ch; S.srcVer++; S.name = name; S.peaks = null; S.wview = [0, 1];
   S.sel = keepSel ? keepSel.sel : [0, 1];

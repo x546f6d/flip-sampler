@@ -122,16 +122,18 @@ export async function aiSplit() {
   if (S.stems.busy) return;
   if (!S.src) return toast('Sample something first.');
   if (!extOK()) return toast('AI SPLIT works in the installed extension.');
-  await resumeAudio();
-  const len = S.src[0].length;
-  const a = Math.floor(S.sel[0] * len), b = Math.floor(S.sel[1] * len);
-  if ((b - a) / S.sr > AI_MAX_SECONDS) return toast(`Select ${AI_MAX_SECONDS} s or less for AI SPLIT (drag a part, then CROP).`);
-  if (!aiState.checked) await aiStatus();
-  if (!aiState.model) { $('.ai-consent').hidden = false; lcdMsg('AI SPLIT NEEDS A ONE-TIME DOWNLOAD: SEE BELOW.'); return; }
   stopStemPreview();
   S.stems.busy = true;
   renderStems();
   try {
+    await resumeAudio();
+    if (!aiState.checked) await aiStatus();
+    if (!aiState.checked) { toast('The AI helper didn’t start. Reload the page and try again.'); return; }
+    if (!S.src) { toast('Sample something first.'); return; }
+    const len = S.src[0].length;
+    const a = Math.floor(S.sel[0] * len), b = Math.floor(S.sel[1] * len);
+    if ((b - a) / S.sr > AI_MAX_SECONDS) { toast(`Select ${AI_MAX_SECONDS} s or less for AI SPLIT (drag a part, then CROP).`); return; }
+    if (!aiState.model) { $('.ai-consent').hidden = false; lcdMsg('AI SPLIT NEEDS A ONE-TIME DOWNLOAD: SEE BELOW.'); return; }
     const srcName = S.name;
     const mix = DSP.slice(S.src, a, b);
     const send = mix.map((c) => c.slice());
@@ -157,9 +159,10 @@ export async function aiSplit() {
   } catch (e) {
     console.error('[FLIP]', e);
     toast('AI split failed: ' + e.message + '. The quick SPLIT still works.');
+  } finally {
+    S.stems.busy = false;
+    renderStems();
   }
-  S.stems.busy = false;
-  renderStems();
 }
 
 export function initAI() {
@@ -170,6 +173,8 @@ export function initAI() {
   forget.addEventListener('click', async () => {
     if (S.stems.busy) return toast('Wait for the AI split to finish.');
     if (!forget.dataset.sure) { forget.dataset.sure = '1'; forget.textContent = 'SURE?'; setTimeout(() => { delete forget.dataset.sure; forget.textContent = 'REMOVE MODEL'; }, 2500); return; }
+    S.stems.busy = true;
+    renderStems();
     try {
       await ask({ type: 'forget' });
       aiState.model = false;
@@ -177,6 +182,9 @@ export function initAI() {
       renderAI();
     } catch (e) {
       toast('Could not remove AI model: ' + e.message);
+    } finally {
+      S.stems.busy = false;
+      renderStems();
     }
   });
   renderAI();

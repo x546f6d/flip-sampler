@@ -57,38 +57,64 @@ function impulse(ctx, size) {
   }
   return b;
 }
-function crackleBuffer(ctx) {
-  const sr = ctx.sampleRate, len = Math.floor(sr * 4.1);
-  const b = ctx.createBuffer(2, len, sr);
-  const r = rng(99);
-  for (let c = 0; c < 2; c++) {
-    const d = b.getChannelData(c);
-    let lp = 0;
-    for (let i = 0; i < len; i++) { lp += (r() * 2 - 1 - lp) * 0.02; d[i] = lp * 0.25; } // low rumble
-    const pops = Math.floor(4.1 * 26);
-    for (let p = 0; p < pops; p++) {
-      const at = Math.floor(r() * (len - 400));
-      const amp = Math.pow(r(), 3) * 0.9 * (r() < 0.5 ? -1 : 1);
-      const dec = 20 + r() * 120;
-      for (let i = 0; i < 300; i++) d[at + i] += amp * Math.exp(-i / dec) * (i < 2 ? 1 : r() * 2 - 1);
-    }
+const noiseCache: Record<string, Float32Array[]> = {};
+function xfadeLoop(d: Float32Array, sr: number) {
+  const fade = Math.min(Math.floor(sr * 0.02), d.length >> 2);
+  if (fade <= 0) return d;
+  const start = d.length - fade;
+  for (let i = 0; i < fade; i++) {
+    const w = i / fade;
+    d[i] = d[i] * w + d[start + i] * (1 - w);
   }
+  return d.subarray(0, start).slice();
+}
+function makeBufferFromData(ctx, data: Float32Array[]) {
+  const b = ctx.createBuffer(data.length, data[0].length, ctx.sampleRate);
+  for (let c = 0; c < data.length; c++) b.copyToChannel(data[c], c);
   return b;
 }
-function hissBuffer(ctx) {
-  const sr = ctx.sampleRate, len = Math.floor(sr * 3.3);
-  const b = ctx.createBuffer(2, len, sr);
-  const r = rng(7);
-  for (let c = 0; c < 2; c++) {
-    const d = b.getChannelData(c);
-    let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < len; i++) { // pink-ish noise
-      const w = r() * 2 - 1;
-      b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048;
-      d[i] = (b0 + b1 + b2 + w * 0.02) * 0.5;
+function crackleBuffer(ctx) {
+  const sr = ctx.sampleRate, key = `crackle:${sr}`;
+  if (!noiseCache[key]) {
+    const rawLen = Math.floor(sr * 4.12);
+    const r = rng(99);
+    const chans: Float32Array[] = [];
+    for (let c = 0; c < 2; c++) {
+      const d = new Float32Array(rawLen);
+      let lp = 0;
+      for (let i = 0; i < rawLen; i++) { lp += (r() * 2 - 1 - lp) * 0.02; d[i] = lp * 0.25; } // low rumble
+      const pops = Math.floor(4.1 * 26);
+      for (let p = 0; p < pops; p++) {
+        const at = Math.floor(r() * (rawLen - 400));
+        const amp = Math.pow(r(), 3) * 0.9 * (r() < 0.5 ? -1 : 1);
+        const dec = 20 + r() * 120;
+        for (let i = 0; i < 300; i++) d[at + i] += amp * Math.exp(-i / dec) * (i < 2 ? 1 : r() * 2 - 1);
+      }
+      chans.push(xfadeLoop(d, sr));
     }
+    noiseCache[key] = chans;
   }
-  return b;
+  return makeBufferFromData(ctx, noiseCache[key]);
+}
+function hissBuffer(ctx) {
+  const sr = ctx.sampleRate, key = `hiss:${sr}`;
+  if (!noiseCache[key]) {
+    const rawLen = Math.floor(sr * 3.32);
+    const r = rng(7);
+    const chans: Float32Array[] = [];
+    for (let c = 0; c < 2; c++) {
+      const d = new Float32Array(rawLen);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < rawLen; i++) { // pink-ish noise
+        const w = r() * 2 - 1;
+        b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048;
+        d[i] = (b0 + b1 + b2 + w * 0.02) * 0.5;
+      }
+      chans.push(xfadeLoop(d, sr));
+    }
+    noiseCache[key] = chans;
+  }
+  return makeBufferFromData(ctx, noiseCache[key]);
 }
 const toneHz = (t) => 400 * Math.pow(2, (t / 100) * 5.6); // 400 Hz .. ~19 kHz
 
@@ -118,14 +144,23 @@ function build(ctx) {
   satOut.connect(lofiDry); lofiDry.connect(lofiOut);
   satOut.connect(wobble); wobble.connect(age); age.connect(lofiWet); lofiWet.connect(lofiOut);
   const noiseGate = G(1);
-  const crackle = ctx.createBufferSource(); crackle.buffer = crackleBuffer(ctx); crackle.loop = true;
-  const hiss = ctx.createBufferSource(); hiss.buffer = hissBuffer(ctx); hiss.loop = true;
+  let crackleSrc: AudioBufferSourceNode | null = null;
+  let hissSrc: AudioBufferSourceNode | null = null;
+  let lofiOn = false;
+  let noiseActive = false;
   const crackleAmt = G(0), hissAmt = G(0);
   const hissHP = ctx.createBiquadFilter(); hissHP.type = 'highpass'; hissHP.frequency.value = 2500;
-  crackle.connect(crackleAmt); crackleAmt.connect(noiseGate);
-  hiss.connect(hissHP); hissHP.connect(hissAmt); hissAmt.connect(noiseGate);
+  crackleAmt.connect(noiseGate);
+  hissHP.connect(hissAmt); hissAmt.connect(noiseGate);
   noiseGate.connect(lofiOut);
-  crackle.start(0); hiss.start(0);
+  const ensureNoise = () => {
+    if (crackleSrc || !lofiOn || !noiseActive) return;
+    crackleSrc = ctx.createBufferSource(); crackleSrc.buffer = crackleBuffer(ctx); crackleSrc.loop = true;
+    hissSrc = ctx.createBufferSource(); hissSrc.buffer = hissBuffer(ctx); hissSrc.loop = true;
+    crackleSrc.connect(crackleAmt);
+    hissSrc.connect(hissHP);
+    crackleSrc.start(0); hissSrc.start(0);
+  };
 
   // delay
   const dly = ctx.createDelay(4);
@@ -144,13 +179,15 @@ function build(ctx) {
   dOut.connect(rSend); rSend.connect(conv); conv.connect(rLP); rLP.connect(rWet); rWet.connect(output);
 
   const cache: Record<string, any> = {};
+  let revTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingSize: number | null = null;
   const live = !(ctx instanceof OfflineAudioContext);
   const setP = (param, v) => { if (live) param.setTargetAtTime(v, ctx.currentTime, 0.015); else param.value = v; };
 
   function set(p, bpm) {
     const s = p.sat;
-    if (cache.drive !== s.drive) { shaper.curve = satCurve(s.drive); cache.drive = s.drive; }
-    if (cache.bits !== s.bits) { crush.curve = s.bits >= 16 ? null : bitsCurve(s.bits); cache.bits = s.bits; }
+    if (s.on && cache.drive !== s.drive) { shaper.curve = satCurve(s.drive); cache.drive = s.drive; }
+    if (s.on && cache.bits !== s.bits) { crush.curve = s.bits >= 16 ? null : bitsCurve(s.bits); cache.bits = s.bits; }
     setP(satTone.frequency, toneHz(s.tone));
     setP(pre.gain, 1 + s.drive / 40);
     setP(post.gain, 1 / (1 + (s.drive / 100) * 1.2)); // keep level roughly constant as drive goes up
@@ -158,6 +195,8 @@ function build(ctx) {
     setP(satWet.gain, s.on ? 1 : 0);
 
     const l = p.lofi;
+    lofiOn = !!l.on;
+    if (lofiOn) ensureNoise();
     setP(lofiDry.gain, l.on ? 0 : 1);
     setP(lofiWet.gain, l.on ? 1 : 0);
     setP(wowAmt.gain, (l.wow / 100) * 0.0035);
@@ -175,15 +214,35 @@ function build(ctx) {
 
     const r = p.reverb;
     setP(rSend.gain, r.on ? 1 : 0);
-    if (r.on && cache.size !== r.size) { conv.buffer = impulse(ctx, r.size); cache.size = r.size; }
+    if (r.on && cache.size !== r.size) {
+      if (!live || !conv.buffer) {
+        if (revTimer) { clearTimeout(revTimer); revTimer = null; }
+        conv.buffer = impulse(ctx, r.size);
+        cache.size = r.size;
+        pendingSize = null;
+      } else if (pendingSize !== r.size) {
+        pendingSize = r.size;
+        if (revTimer) clearTimeout(revTimer);
+        revTimer = setTimeout(() => {
+          revTimer = null;
+          if (pendingSize == null) return;
+          const sz = pendingSize;
+          pendingSize = null;
+          if (cache.size !== sz) { conv.buffer = impulse(ctx, sz); cache.size = sz; }
+        }, 80);
+      }
+    }
     setP(rLP.frequency, toneHz(r.tone));
     setP(rWet.gain, r.on ? (r.mix / 100) * 1.4 : 0);
   }
   // crackle/hiss only while something is playing (no constant noise while you browse)
   const noise = (active, stopAt?: number) => {
+    noiseActive = !!active;
+    if (noiseActive) ensureNoise();
     if (!live && active && stopAt != null) {
       noiseGate.gain.setValueAtTime(1, 0);
-      noiseGate.gain.setValueAtTime(0, stopAt);
+      noiseGate.gain.setValueAtTime(1, Math.max(0, stopAt - 0.01));
+      noiseGate.gain.linearRampToValueAtTime(0, stopAt);
     } else setP(noiseGate.gain, active ? 1 : 0);
   };
 
@@ -192,9 +251,10 @@ function build(ctx) {
 
 function tailSeconds(p, bpm) {
   let t = 0.05;
-  if (p.delay.on && p.delay.feedback > 0) {
-    const dt = (60 / bpm) * DIVS[p.delay.div][1];
-    t = Math.max(t, Math.min(8, dt * (Math.log(0.001) / Math.log(Math.min(0.99, Math.max(0.05, p.delay.feedback / 100))) + 1)));
+  if (p.delay.on) {
+    const dt = Math.min(3.9, (60 / bpm) * DIVS[p.delay.div][1]);
+    if (p.delay.feedback <= 0) t = Math.max(t, dt + 0.05);
+    else t = Math.max(t, Math.min(8, dt * (Math.log(0.001) / Math.log(Math.min(0.99, Math.max(0.05, p.delay.feedback / 100))) + 1)));
   }
   if (p.reverb.on) t = Math.max(t, reverbSeconds(p.reverb.size));
   return t;

@@ -33,8 +33,8 @@ export function initBoot() {
     setPro(!!p.pro, true);
     resetHistory();
     setTab(S.tab);
-    setView(S.forcedView || S.view); // audio + the "last 15 s" buffer start the first time FLIP is opened in this tab
     if (!meta) S.audioLoaded = true; // nothing to restore
+    setView(S.view); // audio + the "last 15 s" buffer start the first time FLIP is opened in this tab
     bootDone();
     const mp = await midiPrefs.get();
     ['padNotes', 'vel', 'map', 'clock'].forEach((k) => { if (mp[k] != null) S.midi[k] = mp[k]; });

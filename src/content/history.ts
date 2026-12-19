@@ -13,7 +13,7 @@ import { stopPreview } from './ui/preview';
 import { drawWave } from './ui/wave';
 import { toast } from './ui/updaters';
 
-interface Entry { state: string; src: Float32Array[] | null; kit: AudioBuffer[] | null }
+interface Entry { state: string; parts: Record<string, string>; src: Float32Array[] | null; kit: AudioBuffer[] | null }
 
 const MERGE_MS = 450; // changes closer together than this become one undo step
 const MAX_STEPS = 200;
@@ -32,12 +32,17 @@ const replacer = (k: string, v: unknown) => (k === '_ver' || k === 'recAt' ? und
 function take(): Entry {
   const st = snapshotState();
   SKIP.forEach((k) => delete st[k]);
-  return { state: JSON.stringify(st, replacer), src: S.src, kit: S.kitId === 'custom' ? S.kitBuffers : null };
+  const parts: Record<string, string> = {};
+  const entries: string[] = [];
+  for (const k of Object.keys(st)) {
+    const v = JSON.stringify(st[k], replacer);
+    if (v !== undefined) { parts[k] = v; entries.push(`${JSON.stringify(k)}:${v}`); }
+  }
+  return { state: `{${entries.join(',')}}`, parts, src: S.src, kit: S.kitId === 'custom' ? S.kitBuffers : null };
 }
 const same = (a: Entry, b: Entry) => a.state === b.state && a.src === b.src && a.kit === b.kit;
 function changedKeys(a: Entry, b: Entry) {
-  const A = JSON.parse(a.state), B = JSON.parse(b.state);
-  const ks = Object.keys({ ...A, ...B }).filter((k) => JSON.stringify(A[k]) !== JSON.stringify(B[k]));
+  const ks = Object.keys({ ...a.parts, ...b.parts }).filter((k) => a.parts[k] !== b.parts[k]);
   if (a.src !== b.src) ks.push('#audio');
   if (a.kit !== b.kit) ks.push('#kit');
   return ks;
@@ -96,7 +101,6 @@ export function resetHistory() {
 function restore(e: Entry) {
   restoring = true;
   stopPreview();
-  const before = JSON.parse(base.state);
   const st = JSON.parse(e.state);
   const kit = S.kitId;
   applyState(st);
@@ -104,10 +108,12 @@ function restore(e: Entry) {
   else if (S.kitId !== kit) loadKit(S.kitId, { keepPattern: true, quiet: true });
   const newSrc = e.src !== S.src;
   if (newSrc) { S.src = e.src; S.srcVer++; S.peaks = null; S.wview = [0, 1]; }
+  if (!S.src) { S.procBuf = null; S.procRev = null; }
+  $('.lcd-empty').hidden = !!S.src;
   renderAll();
   liveMuteChanged();
-  if (!S.src) { S.procBuf = null; S.procRev = null; $('.lcd-empty').hidden = false; drawWave(); }
-  else if (newSrc || SOUND.some((k) => JSON.stringify(before[k]) !== JSON.stringify(st[k]))) process();
+  if (!S.src) drawWave();
+  else if (newSrc || SOUND.some((k) => base.parts[k] !== e.parts[k])) process();
   changed(); // bump editVer + schedule autosave while noteChange() stays suppressed
   restoring = false;
   base = seen = take(); // as loaded (loading tidies a few things up)

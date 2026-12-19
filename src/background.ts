@@ -13,7 +13,7 @@ async function toggle(tab?: chrome.tabs.Tab) {
   if (tab.url && YT.test(tab.url)) {
     try {
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: FILES });
-      await chrome.tabs.sendMessage(tab.id, { type: 'crate-toggle' });
+      await chrome.tabs.sendMessage(tab.id, { type: 'crate-toggle', forceOpen: true });
     } catch (e) {
       console.warn('FLIP: could not open the sampler on this tab', e);
     }

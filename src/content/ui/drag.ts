@@ -12,7 +12,7 @@ import { lcdMsg } from './updaters';
 interface Ready { key: string; url: string; blob: Blob; name: string; type: string }
 const cache = new Map<string, Ready>(); // chip id -> rendered file
 const busy = new Map<string, Promise<Ready | null>>();
-const stamp = (id: string) => `${id}|${S.editVer}|${S.srcVer}|${S.kitVer}`;
+const stamp = (id: string) => (id.startsWith('crate') ? id : `${id}|${S.editVer}|${S.srcVer}|${S.kitVer}`);
 
 function prepare(id: string, make: Maker): Promise<Ready | null> {
   const key = stamp(id);
@@ -21,7 +21,7 @@ function prepare(id: string, make: Maker): Promise<Ready | null> {
   if (busy.has(key)) return busy.get(key);
   const job = make().then((f) => {
     busy.delete(key);
-    if (!f) return null;
+    if (!f || stamp(id) !== key) return null;
     const old = cache.get(id);
     if (old) setTimeout(() => URL.revokeObjectURL(old.url), 60000); // a drop may still be reading it
     const blob = new Blob([f.data as BlobPart], { type: f.type });
@@ -58,26 +58,43 @@ export function dragChip(label: string, id: string, make: Maker, title = '', emp
     e.dataTransfer.setData('text/plain', r.name);
   });
   b.addEventListener('click', async () => {
-    const r = await prepare(id, make);
-    if (!r) return lcdMsg(empty);
-    download(r.blob, r.name);
+    if (b.classList.contains('working')) return;
+    b.classList.add('working');
+    try {
+      const r = await prepare(id, make);
+      if (!r) return lcdMsg(empty);
+      download(r.blob, r.name);
+    } finally {
+      b.classList.remove('working');
+    }
   });
   return b;
 }
 
+const emptyMsg = (kind: string) =>
+  kind === 'keys' || kind === 'midi' ? 'GENERATE KEYS FIRST.'
+    : kind === 'beat' || kind === 'drums' ? 'ADD A STEP OR SAMPLE FIRST.'
+      : 'SAMPLE SOMETHING FIRST.';
 const chip = (label: string, id: string, kind: string, i = 0, title = '') =>
-  dragChip(label, id, () => renderFile(kind, i), title, kind === 'keys' || kind === 'midi' ? 'GENERATE KEYS FIRST.' : 'SAMPLE SOMETHING FIRST.');
+  dragChip(label, id, () => renderFile(kind, i), title, emptyMsg(kind));
 let shown = '';
 export function renderDragChips() {
   const el = $('.drag-sample');
   if (!el) return;
+  const n = S.procBuf ? padBounds().length - 1 : 0;
+  for (const id of [...cache.keys()]) {
+    if (/^pad(\d+)$/.test(id) && +id.slice(3) >= n) {
+      const old = cache.get(id);
+      if (old) setTimeout(() => URL.revokeObjectURL(old.url), 60000);
+      cache.delete(id);
+    }
+  }
   const sig = `${!!S.procBuf}|${padBounds().length}`;
   if (sig === shown) return; // keep the chips (and a drag in progress) when nothing about them changed
   shown = sig;
   el.innerHTML = '';
   if (!S.procBuf) { el.innerHTML = '<small class="note">SAMPLE SOMETHING FIRST</small>'; return; }
   el.appendChild(chip('SAMPLE', 'sample', 'sample', 0, 'Drag the sample (pitch, speed, crunch, FX) into your DAW'));
-  const n = padBounds().length - 1;
   for (let i = 0; i < n; i++) el.appendChild(chip(String(i + 1), 'pad' + i, 'pad', i, `Drag pad ${i + 1} as it sounds into your DAW`));
 }
 export function initUiDrag() {

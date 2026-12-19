@@ -81,7 +81,15 @@ export function renderPads() {
 export function flashPad(i) {
   const p = padEls[i];
   if (!p) return;
-  p.classList.remove('hit'); void p.offsetWidth; p.classList.add('hit');
+  if (typeof p.animate === 'function') {
+    p.animate([
+      { filter: 'brightness(1.35)', transform: 'translateY(1px)' },
+      { filter: 'brightness(1)', transform: 'translateY(0)' },
+    ], { duration: 120, easing: 'ease-out' });
+  } else {
+    p.classList.remove('hit');
+    requestAnimationFrame(() => p.classList.add('hit'));
+  }
 }
 export function renderRecent() {
   $('.recent').innerHTML = '<option value="">RECENT SAMPLES</option>' + S.recent.map((r, i) => `<option value="${i}">${escapeHtml(r.name.slice(0, 60))}</option>`).join('');
@@ -91,7 +99,7 @@ export function initUiPads() {
   padEls = buildPadGrid($('.main-pads'), false);
   padEls.forEach((b, i) => {
     const key = 'm' + i;
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (er) { /* synthetic */ } padDown(i, e.shiftKey ? 0.55 : 1, key, e.shiftKey); });
+    b.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (er) { /* synthetic */ } padDown(i, e.shiftKey ? 0.55 : 1, key, e.shiftKey); });
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => b.addEventListener(t, () => padUp(key)));
     b.setAttribute('aria-label', `Pad ${i + 1}, key ${padKey(i).toUpperCase()}`);
     // Enter on a focused pad plays it (a mouse click already played it on pointerdown)
@@ -105,7 +113,7 @@ export function initUiPads() {
       if (padRegion(i)) playPad(S.live, i, S.ctx.currentTime + 0.004, { vel: 1 });
       animate();
     };
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); playEdit(); });
+    b.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); playEdit(); });
     b.addEventListener('click', (e) => { if (e.detail === 0) playEdit(); });
   });
   chopPadsEl = $('.chop-pads');

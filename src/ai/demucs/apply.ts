@@ -102,22 +102,15 @@ function mask(m) {
     const imagOut = new Float32Array(outSize);
     // The input m has shape [B, S, C, Fr, T] where channels are [real0, imag0, real1, imag1, ...]
     // We need to convert to complex with shape [B, S, C//2, Fr, T]
+    const plane = Fr * T;
     for (let b = 0; b < B; b++) {
         for (let s = 0; s < S; s++) {
             for (let c = 0; c < C_half; c++) {
-                for (let fr = 0; fr < Fr; fr++) {
-                    for (let t = 0; t < T; t++) {
-                        // Input indices for real and imag channels
-                        const realChannel = c * 2;
-                        const imagChannel = c * 2 + 1;
-                        const realInIdx = b * S * C * Fr * T + s * C * Fr * T + realChannel * Fr * T + fr * T + t;
-                        const imagInIdx = b * S * C * Fr * T + s * C * Fr * T + imagChannel * Fr * T + fr * T + t;
-                        // Output index
-                        const outIdx = b * S * C_half * Fr * T + s * C_half * Fr * T + c * Fr * T + fr * T + t;
-                        realOut[outIdx] = m.data[realInIdx];
-                        imagOut[outIdx] = m.data[imagInIdx];
-                    }
-                }
+                const realInStart = ((b * S + s) * C + c * 2) * plane;
+                const imagInStart = realInStart + plane;
+                const outStart = ((b * S + s) * C_half + c) * plane;
+                realOut.set(m.data.subarray(realInStart, realInStart + plane), outStart);
+                imagOut.set(m.data.subarray(imagInStart, imagInStart + plane), outStart);
             }
         }
     }
@@ -263,10 +256,11 @@ async function applySplits(model, mix, progressCallback, overlap = 0.25) {
         chunkIndex++;
         progressCallback?.(chunkIndex, total);
     }
-    // Normalize by sum of weights
-    for (let i = 0; i < outData.length; i++) {
-        const timeIdx = i % length;
-        outData[i] /= sumWeight[timeIdx];
+    // Normalize by sum of weights (plane by plane, avoiding modulo per sample)
+    const planes = batch * sources * channels;
+    for (let p = 0; p < planes; p++) {
+        const base = p * length;
+        for (let t = 0; t < length; t++) outData[base + t] /= sumWeight[t];
     }
     return {
         data: outData,

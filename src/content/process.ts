@@ -5,7 +5,7 @@ import { analyzeKeys } from './keys';
 import { changed } from './projects';
 import { renderPads } from './ui/pads';
 import { renderPadPage } from './ui/knobs';
-import { setBusy, updateInfo } from './ui/updaters';
+import { setBusy, toast, updateInfo } from './ui/updaters';
 import { playSelection } from './ui/preview';
 
 // ================================================================ sample processing
@@ -13,17 +13,18 @@ export async function process() {
   clearTimeout(procTimer);
   if (!S.src || !S.ctx) { setBusy(false); return; }
   const ver = ++S.procVer;
+  const sv = S.srcVer;
+  const stale = () => ver !== S.procVer || sv !== S.srcVer || !S.src;
   setBusy(true);
   try {
     await new Promise((r) => setTimeout(r, 0));
-    if (ver !== S.procVer || !S.src || !S.ctx || !S.src[0]?.length) return;
+    if (stale() || !S.ctx || !S.src[0]?.length) return;
     const len = S.src[0].length;
     let ch = DSP.slice(S.src, S.sel[0] * len, S.sel[1] * len);
     if (!ch[0]?.length) return;
     if (S.reverse) ch = DSP.reverse(ch);
     const r = Math.pow(2, S.pitch / 12);
     const tempo = S.speed / 100;
-    const stale = () => ver !== S.procVer;
     if (S.link) ch = DSP.resample(ch, tempo);
     else {
       // HQ = phase vocoder (smooth on chords and voices), otherwise WSOLA (punchy, fast)
@@ -56,7 +57,7 @@ export async function process() {
     }
     if (S.rate < 100 || S.bits < 16) ch = DSP.crunch(ch, S.sr, rateHz(S.rate), S.bits);
     DSP.fadeEdges(ch, S.sr, 2);
-    if (ver !== S.procVer) return;
+    if (stale()) return;
     S.procBuf = DSP.makeBuffer(S.ctx, ch, S.sr);
     S.procRev = null;
     S.editVer++;
@@ -64,6 +65,9 @@ export async function process() {
     if (S.preview && S.preview.loop) playSelection(true);
     if (S.tab === 'keys') analyzeKeys();
     refreshGroove();
+  } catch (e) {
+    console.error('[FLIP] process failed', e);
+    toast('Processing failed: ' + (e && e.message ? e.message : String(e)));
   } finally {
     if (ver === S.procVer) setBusy(false);
   }

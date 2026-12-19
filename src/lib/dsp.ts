@@ -41,28 +41,9 @@ function resample(channels, rate) {
 }
 
 // WSOLA time-stretch. factor = outputLength / inputLength (2 = twice as long, same pitch)
-function wsola(channels, factor, sampleRate) {
-  const g = wsolaGen(channels, factor, sampleRate);
-  let r = g.next();
-  while (!r.done) r = g.next();
-  return r.value;
-}
-// Same, but gives the page a breath every ~12 ms so YouTube never stutters while it works.
+// Gives the page a breath every ~12 ms so YouTube never stutters while it works.
 // isStale() lets a newer slider move cancel this job early. Resolves to null if cancelled.
-async function wsolaAsync(channels, factor, sampleRate, isStale = () => false) {
-  const g = wsolaGen(channels, factor, sampleRate);
-  let t0 = performance.now();
-  let r = g.next();
-  while (!r.done) {
-    if (performance.now() - t0 > 12) {
-      await new Promise((res) => setTimeout(res, 0));
-      if (isStale()) return null;
-      t0 = performance.now();
-    }
-    r = g.next();
-  }
-  return r.value;
-}
+const wsolaAsync = (channels, factor, sampleRate, isStale = () => false) => runSliced(wsolaGen(channels, factor, sampleRate), isStale);
 function* wsolaGen(channels, factor, sampleRate) {
   if (Math.abs(factor - 1) < 1e-4) return channels.map((d) => d.slice());
   const N = sampleRate > 60000 ? 4096 : 2048; // frame
@@ -85,7 +66,8 @@ function* wsolaGen(channels, factor, sampleRate) {
 
   const out = channels.map(() => new Float32Array(outLen + N));
   const wsum = new Float32Array(outLen + N);
-  const frames = Math.ceil(outLen / Hs) + 1;
+  const frames = Math.ceil(outLen / Hs);
+  const targetBuf = new Float32Array(256);
   let prev = 0;
   const L = (N >> 1) / D; // correlation length in decimated samples
   const corrAt = (a, b) => {
@@ -109,26 +91,34 @@ function* wsolaGen(channels, factor, sampleRate) {
         if (c > best) { best = c; bestPos = p; }
       }
       // refine at full rate (mono sum, short window)
+      const refLen = Math.max(0, Math.min(256, inLen - target));
+      for (let i = 0; i < refLen; i++) {
+        let b = 0;
+        for (const ch of channels) b += ch[target + i];
+        targetBuf[i] = b;
+      }
       let best2 = -Infinity;
       let refined = bestPos;
       for (let p = Math.max(0, bestPos - D); p <= Math.min(inLen - 1, bestPos + D); p++) {
+        const lim = Math.min(refLen, inLen - p);
         let s = 0;
-        for (let i = 0; i < 256; i++) {
-          let a = 0, b = 0;
-          for (const ch of channels) { a += ch[p + i] || 0; b += ch[target + i] || 0; }
-          s += a * b;
+        for (let i = 0; i < lim; i++) {
+          let a = 0;
+          for (const ch of channels) a += ch[p + i];
+          s += a * targetBuf[i];
         }
         if (s > best2) { best2 = s; refined = p; }
       }
       start = refined;
     }
     const o = k * Hs;
+    const copyLen = Math.max(0, Math.min(N, inLen - start));
     for (let c = 0; c < channels.length; c++) {
       const src = channels[c];
       const dst = out[c];
-      for (let i = 0; i < N; i++) dst[o + i] += (src[start + i] || 0) * win[i];
+      for (let i = 0; i < copyLen; i++) dst[o + i] += src[start + i] * win[i];
     }
-    for (let i = 0; i < N; i++) wsum[o + i] += win[i];
+    for (let i = 0; i < copyLen; i++) wsum[o + i] += win[i];
     prev = start;
     if ((k & 15) === 15) yield;
   }
@@ -365,9 +355,12 @@ function* pvGen(channels: Float32Array[], factor: number, sr: number) {
   for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
   const fft = makeFFT(N);
   const re = Array.from({ length: C }, () => new Float64Array(N)), im = Array.from({ length: C }, () => new Float64Array(N));
-  const mag = new Float64Array(K), ph = new Float64Array(K), prevPh = new Float64Array(K), synPh = new Float64Array(K);
-  const rot = new Float64Array(K);
-  let prevMag = new Float64Array(K), fluxAvg = 0, first = true, taPrev = 0;
+  let mag = new Float64Array(K), prevMag = new Float64Array(K);
+  const ph = new Float64Array(K), prevPh = new Float64Array(K), synPh = new Float64Array(K);
+  const rotCos = new Float64Array(K), rotSin = new Float64Array(K);
+  const peakOf = new Int32Array(K);
+  const peaks: number[] = [];
+  let fluxAvg = 0, first = true, taPrev = 0;
   const frames = Math.ceil(outLen / Hs) + 1;
   for (let m = 0; m < frames; m++) {
     const ta = Math.round(m * Ha) - N / 2, ts = m * Hs - N / 2;
@@ -394,8 +387,7 @@ function* pvGen(channels: Float32Array[], factor: number, sr: number) {
       for (let k = 0; k < K; k++) synPh[k] = ph[k]; // phase reset: keeps transients crisp
     } else {
       // peaks of the spectrum: each bin is locked to the nearest peak's phase advance
-      const peakOf = new Int32Array(K);
-      const peaks: number[] = [];
+      peaks.length = 0;
       for (let k = 1; k < K - 1; k++) if (mag[k] > mag[k - 1] && mag[k] >= mag[k + 1]) peaks.push(k);
       if (!peaks.length) peaks.push(0);
       let pi = 0;
@@ -410,13 +402,18 @@ function* pvGen(channels: Float32Array[], factor: number, sr: number) {
       }
       for (let k = 0; k < K; k++) { const p = peakOf[k]; if (p !== k) synPh[k] = synPh[p] + (ph[k] - ph[p]); }
     }
-    for (let k = 0; k < K; k++) { rot[k] = synPh[k] - ph[k]; prevPh[k] = ph[k]; }
-    prevMag = mag.slice();
+    for (let k = 0; k < K; k++) {
+      const rot = synPh[k] - ph[k];
+      rotCos[k] = Math.cos(rot);
+      rotSin[k] = Math.sin(rot);
+      prevPh[k] = ph[k];
+    }
+    const tmpMag = prevMag; prevMag = mag; mag = tmpMag;
     first = false;
     for (let c = 0; c < C; c++) {
       const r = re[c], q = im[c];
       for (let k = 0; k < K; k++) {
-        const cs = Math.cos(rot[k]), sn = Math.sin(rot[k]);
+        const cs = rotCos[k], sn = rotSin[k];
         const a = r[k], b = q[k];
         r[k] = a * cs - b * sn; q[k] = a * sn + b * cs;
         if (k > 0 && k < N / 2) { r[N - k] = r[k]; q[N - k] = -q[k]; }
@@ -442,10 +439,22 @@ function* formantGen(outCh: Float32Array[], refCh: Float32Array[], sr: number, s
   const cr = new Float64Array(N), ci = new Float64Array(N);
   const envOf = (src: Float32Array[], at: number, envOut: Float64Array, spec?: { re: Float64Array[]; im: Float64Array[] }) => {
     const L = src.length;
-    for (let i = 0; i < N; i++) { const j = at + i; let v = 0; if (j >= 0 && j < src[0].length) for (let c = 0; c < L; c++) v += src[c][j]; cr[i] = (v / L) * win[i]; ci[i] = 0; }
-    if (spec) for (let c = 0; c < L; c++) { const r = spec.re[c], q = spec.im[c]; for (let i = 0; i < N; i++) { const j = at + i; r[i] = j >= 0 && j < src[c].length ? src[c][j] * win[i] : 0; q[i] = 0; } fft(r, q, false); }
-    fft(cr, ci, false);
-    for (let k = 0; k < N; k++) { cr[k] = Math.log(Math.hypot(cr[k], ci[k]) + 1e-9); ci[k] = 0; }
+    if (spec) {
+      for (let c = 0; c < L; c++) {
+        const r = spec.re[c], q = spec.im[c], d = src[c];
+        for (let i = 0; i < N; i++) { const j = at + i; r[i] = j >= 0 && j < d.length ? d[j] * win[i] : 0; q[i] = 0; }
+        fft(r, q, false);
+      }
+      for (let k = 0; k < N; k++) {
+        let mr = 0, mi = 0;
+        for (let c = 0; c < L; c++) { mr += spec.re[c][k]; mi += spec.im[c][k]; }
+        cr[k] = Math.log(Math.hypot(mr / L, mi / L) + 1e-9); ci[k] = 0;
+      }
+    } else {
+      for (let i = 0; i < N; i++) { const j = at + i; let v = 0; if (j >= 0 && j < src[0].length) for (let c = 0; c < L; c++) v += src[c][j]; cr[i] = (v / L) * win[i]; ci[i] = 0; }
+      fft(cr, ci, false);
+      for (let k = 0; k < N; k++) { cr[k] = Math.log(Math.hypot(cr[k], ci[k]) + 1e-9); ci[k] = 0; }
+    }
     fft(cr, ci, true); // real cepstrum
     for (let k = 0; k < N; k++) { if (k > Q && k < N - Q) cr[k] = 0; ci[k] = 0; }
     fft(cr, ci, false);
@@ -453,19 +462,22 @@ function* formantGen(outCh: Float32Array[], refCh: Float32Array[], sr: number, s
   };
   const out = Array.from({ length: C }, () => new Float32Array(len + N));
   const spec = { re: Array.from({ length: C }, () => new Float64Array(N)), im: Array.from({ length: C }, () => new Float64Array(N)) };
-  const eOut = new Float64Array(K), eRef = new Float64Array(K);
+  const eOut = new Float64Array(K), eRef = new Float64Array(K), gain = new Float64Array(K);
   const ratio = Math.pow(2, shift / 12);
   const frames = Math.ceil(len / H) + 1;
   for (let m = 0; m < frames; m++) {
     const at = m * H - N / 2;
     envOf(outCh, at, eOut, spec);
     envOf(refCh, Math.round(((at + N / 2) * refLen) / len) - N / 2, eRef); // same moment in the original
+    for (let k = 0; k < K; k++) {
+      const fk = k / ratio, k0 = Math.floor(fk), fr = fk - k0;
+      const target = k0 + 1 < K ? eRef[k0] * (1 - fr) + eRef[k0 + 1] * fr : eRef[K - 1];
+      gain[k] = Math.exp(Math.max(-2.3, Math.min(2.3, target - eOut[k]))); // at most ±20 dB
+    }
     for (let c = 0; c < C; c++) {
       const r = spec.re[c], q = spec.im[c];
       for (let k = 0; k < K; k++) {
-        const fk = k / ratio, k0 = Math.floor(fk), fr = fk - k0;
-        const target = k0 + 1 < K ? eRef[k0] * (1 - fr) + eRef[k0 + 1] * fr : eRef[K - 1];
-        const g = Math.exp(Math.max(-2.3, Math.min(2.3, target - eOut[k]))); // at most ±20 dB
+        const g = gain[k];
         r[k] *= g; q[k] *= g;
         if (k > 0 && k < N / 2) { r[N - k] = r[k]; q[N - k] = -q[k]; }
       }
@@ -563,17 +575,24 @@ function makeMidi(bpm, tracks, totalBeats) {
   const us = Math.round(60000000 / bpm);
   const out = [chunk([0, 0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255, 0, 0xff, 0x58, 4, 4, 2, 24, 8, 0, 0xff, 0x2f, 0])];
   for (const tr of tracks) {
-    const notes = tr.notes.map((n) => {
+    const raw = tr.notes.map((n) => {
       const on = Math.max(0, Math.round(n.t * PPQ));
       const off = Math.max(on + 1, Math.round((n.t + n.d) * PPQ));
       const vel = Math.max(1, Math.min(127, Math.round(n.v * 127)));
       return { n: n.n, on, off, vel };
     }).sort((a, b) => a.on - b.on || a.n - b.n);
+    const notes: { n: number; on: number; off: number; vel: number }[] = [];
     const active = new Map<number, { n: number; on: number; off: number; vel: number }>();
-    for (const cur of notes) {
+    for (const cur of raw) {
       const prev = active.get(cur.n);
+      if (prev && prev.on === cur.on) {
+        prev.vel = Math.max(prev.vel, cur.vel);
+        prev.off = Math.max(prev.off, cur.off);
+        continue;
+      }
       if (prev && prev.off > cur.on) prev.off = Math.max(prev.on + 1, cur.on);
       active.set(cur.n, cur);
+      notes.push(cur);
     }
     const ev = [];
     for (const cur of notes) ev.push([cur.on, 0x90 | tr.ch, cur.n, cur.vel], [cur.off, 0x80 | tr.ch, cur.n, 0]);
@@ -609,7 +628,7 @@ function crunch(channels, sr, rateHz, bits) {
 }
 
 const CrateDSP = {
-  getChannels, makeBuffer, slice, resample, wsola, wsolaAsync, reverse, fadeEdges, trimSilence,
+  getChannels, makeBuffer, slice, resample, wsolaAsync, reverse, fadeEdges, trimSilence,
   detectTransients, onsets, pvAsync, formantAsync, peaks, encodeWav, makeZip, crc32, makeFFT, readZip, makeMidi, toInt16, fromInt16, crunch,
 };
 export default CrateDSP;

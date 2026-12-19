@@ -35,7 +35,7 @@ export const S = {
   learn: null, padLearn: -1, clockTicks: [],
   // caches and bookkeeping filled in as FLIP runs
   peaks: null, peaksFor: null, peaksKey: '', peakMax: 1, peakMaxFor: null, ovPeaks: null, ovFor: null,
-  capMute: null, deadChecks: 0, forcedView: null, patternEdited: false, stutKey: null, savedKitVer: -1,
+  capMute: null, deadChecks: 0, patternEdited: false, stutKey: null, savedKitVer: -1,
 };
 export const curPat = () => S.patterns[S.cur];
 export const LEARN = new Map(); // MIDI-learnable controls: id -> { label, kind, apply }

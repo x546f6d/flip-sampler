@@ -36,6 +36,7 @@ async function renderBeat(steps, opts, { fold = true, noise = true } = {}) {
   const mix = buildMix(oc, true, noise, fold ? loopLen : undefined);
   const tgt = target(oc, mix);
   for (let g = 0; g < steps; g++) scheduleStep(tgt, g, g * stepDur() + 0.0005, opts);
+  if (fold && tgt.v.loop) { try { tgt.v.loop.stop(loopLen + 0.0005); } catch (e) { /* noop */ } }
   const buf = await oc.startRendering();
   const n = Math.round(loopLen * sr);
   return DSP.getChannels(buf).map((d) => {
@@ -69,22 +70,25 @@ export async function renderPad(i: number): Promise<Float32Array[]> {
   return DSP.trimSilence(ch, S.sr, 0.0005) || ch;
 }
 const isSilent = (ch) => ch.every((d) => { for (let i = 0; i < d.length; i += 31) if (Math.abs(d[i]) > 0.0008) return false; return true; });
-const GM = (label, ri) => {
-  const l = (label || '').toLowerCase();
-  if (ri === 0) return 36;
-  if (ri === 2) return 42;
-  if (ri === 3) return 46;
-  if (/clap/.test(l)) return 39;
-  if (/rim|stick/.test(l)) return 37;
-  if (/snap/.test(l)) return 39;
-  if (/shak|mara/.test(l)) return 70;
-  return ri === 1 ? 38 : 75;
+const gmNotes = () => {
+  const pool = [37, 39, 56, 70, 75, 76, 54, 60];
+  const used = new Set<number>();
+  return ROWS.map((_, ri) => {
+    const l = (S.labels[ri] || '').toLowerCase();
+    let n = ri === 0 ? 36 : ri === 2 ? 42 : ri === 3 ? 46
+      : /clap|snap/.test(l) ? 39 : /rim|stick/.test(l) ? 37 : /shak|mara/.test(l) ? 70
+      : ri === 1 ? 38 : ri === 4 ? 39 : 75;
+    if (used.has(n)) n = pool.find((p) => !used.has(p)) ?? n;
+    used.add(n);
+    return n;
+  });
 };
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const noteName = (n) => `${NOTE_NAMES[n % 12].replace('#', 's')}${Math.floor(n / 12) - 2}`;
 function midiPack() {
   const steps = exportSteps();
   const spb = 60 / S.bpm;
+  const gm = gmNotes();
   const drums = [], chops = [];
   for (let g = 0; g < steps; g++) {
     const L = locate(g, false);
@@ -93,7 +97,7 @@ function midiPack() {
     ROWS.forEach((r, ri) => {
       const v = pat.rows[r][local];
       const hits = v ? stepHits(pat, r, ri, local, g, v === 2 ? 1 : 0.45) : null;
-      if (hits) hits.forEach(([dt, vel]) => drums.push({ t: Math.max(0, g + sw(r, local) + dt) / 4, d: 0.25 / hits.length, n: GM(S.labels[ri], ri), v: Math.min(1, vel) }));
+      if (hits) hits.forEach(([dt, vel]) => drums.push({ t: Math.max(0, g + sw(r, local) + dt) / 4, d: 0.25 / hits.length, n: gm[ri], v: Math.min(1, vel) }));
     });
     const c = pat.chops[local];
     const chopLen = (i) => { const reg = padRegion(i); return reg && S.procBuf ? Math.min(8, ((reg[1] - reg[0]) * S.procBuf.duration) / Math.pow(2, S.padParams[i].tune / 12) / spb) : 0.5; };
@@ -101,7 +105,7 @@ function midiPack() {
     if (ch) ch.forEach(([dt, vel]) => chops.push({ t: Math.max(0, g + sw('chops', local) + dt) / 4, d: ch.length > 1 ? 0.25 / ch.length : chopLen(c - 1), n: 36 + c - 1, v: Math.min(1, vel) }));
     eventsAt(pat, local).forEach((e) => {
       const t = (g - local + e.t + sw(e.k === 'drum' ? ROWS[e.i] : 'chops', e.t)) / 4;
-      if (e.k === 'drum') drums.push({ t, d: 0.25, n: GM(S.labels[e.i], e.i), v: e.v });
+      if (e.k === 'drum') drums.push({ t, d: 0.25, n: gm[e.i], v: e.v });
       else chops.push({ t, d: e.len != null ? e.len / 4 : chopLen(e.i), n: 36 + e.i, v: e.v });
     });
   }
@@ -140,7 +144,7 @@ export async function doExport(kind) {
     }
     if (kind === 'tracks') {
       const steps = exportSteps();
-      const parts: [string, StepOpts][] = ROWS.map((r, ri): [string, StepOpts] => [`${ri + 1}_${slug(S.labels[ri])}`, { drums: true, drumRow: ri }])
+      const parts: [string, StepOpts][] = ROWS.map((_r, ri): [string, StepOpts] => [`${ri + 1}_${slug(S.labels[ri])}`, { drums: true, drumRow: ri }])
         .concat([['7_chops', { chops: true }], ['8_sample_loop', { loop: true }], ['9_keys', { keys: true }]] as [string, StepOpts][]);
       const files = [];
       for (const [name, opts] of parts) {
@@ -159,7 +163,8 @@ export async function doExport(kind) {
         for (let i = 0; i <= S.markers.length; i++) files.push({ name: `chops/${noteName(36 + i)}_${36 + i}_chop${String(i + 1).padStart(2, '0')}.wav`, data: wavBytes(await renderPad(i)) });
       }
       if (!S.kitBuffers.length) S.kitBuffers = await DR.loadKit(S.ctx, S.kitId === 'custom' ? 'boombap' : S.kitId);
-      S.kitBuffers.forEach((b, ri) => { const n = GM(S.labels[ri], ri); files.push({ name: `drums/GM${n}_${slug(S.labels[ri])}.wav`, data: DSP.encodeWav(DSP.getChannels(b), b.sampleRate) }); });
+      const gm = gmNotes();
+      S.kitBuffers.forEach((b, ri) => { const n = gm[ri]; files.push({ name: `drums/GM${n}_${slug(S.labels[ri])}.wav`, data: DSP.encodeWav(DSP.getChannels(b), b.sampleRate) }); });
       download(DSP.makeZip(files), `FLIP_MIDI_pack_${Math.round(S.bpm)}bpm.zip`);
       return toast('MIDI pack exported: chops on C1 and up, drums on GM notes, plus all the WAVs.');
     }
@@ -180,7 +185,7 @@ export async function doExport(kind) {
       download(DSP.makeZip(files), `${slug(S.stems.name)}_stems.zip`);
       return toast('Stems exported.');
     }
-    if (kind === 'resample') return resample();
+    if (kind === 'resample') return await resample();
     if (!S.src) return toast('Sample something first.');
     if (kind === 'raw') { download(wavBlob(S.src), `${tag()}_raw.wav`); return toast('Raw capture exported.'); }
     if (!S.procBuf) return toast('Still processing. Try again in a second.');

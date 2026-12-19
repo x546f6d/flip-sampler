@@ -7,7 +7,7 @@ import { $, $$ } from './panel';
 import { renderPads } from './pads';
 
 // ---------------- knobs (shared by PAD and FX)
-export function makeKnob(wrap, { label, min, max, get, set, fmt: f, def, id, learnLabel }) {
+export function makeKnob(wrap, { label, min, max, get, set, commit, fmt: f, def, id, learnLabel }: { label: string; min: number; max: number; get: () => number; set: (v: number) => void; commit?: () => void; fmt: (v: number) => string; def: number; id?: string; learnLabel?: string }) {
   const k = document.createElement('div');
   k.className = 'knob';
   if (id) k.dataset.learn = id;
@@ -26,32 +26,34 @@ export function makeKnob(wrap, { label, min, max, get, set, fmt: f, def, id, lea
     cap.setAttribute('aria-valuenow', String(v));
     cap.setAttribute('aria-valuetext', f(v));
   };
-  const setV = (v) => { v = clamp(Math.round(v), min, max); if (v === get()) return; set(v); render(); };
+  const setV = (v) => { v = clamp(Math.round(v), min, max); if (v === get()) return false; set(v); render(); return true; };
   cap.addEventListener('keydown', (e) => {
     const big = Math.max(1, Math.round((max - min) / 10)), small = e.shiftKey ? big : 1;
     const to = { ArrowUp: get() + small, ArrowRight: get() + small, ArrowDown: get() - small, ArrowLeft: get() - small,
       PageUp: get() + big, PageDown: get() - big, Home: min, End: max }[e.key];
     if (to == null) return;
     e.preventDefault();
-    setV(to);
+    if (setV(to) && commit) commit();
   });
   cap.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
     try { cap.setPointerCapture(e.pointerId); } catch (er) { /* synthetic */ }
     const y0 = e.clientY, v0 = get();
-    const mv = (ev) => setV(v0 + ((y0 - ev.clientY) / 140) * (max - min));
+    let moved = false;
+    const mv = (ev) => { if (setV(v0 + ((y0 - ev.clientY) / 140) * (max - min))) moved = true; };
     const up = () => {
       cap.removeEventListener('pointermove', mv);
       ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => cap.removeEventListener(t, up));
+      if (moved && commit) commit();
     };
     cap.addEventListener('pointermove', mv);
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => cap.addEventListener(t, up));
   });
-  cap.addEventListener('dblclick', () => setV(def));
-  cap.addEventListener('wheel', (e) => { e.preventDefault(); setV(get() + (e.deltaY < 0 ? 1 : -1) * Math.max(1, (max - min) / 50)); }, { passive: false });
+  cap.addEventListener('dblclick', () => { if (setV(def) && commit) commit(); });
+  cap.addEventListener('wheel', (e) => { e.preventDefault(); if (setV(get() + (e.deltaY < 0 ? 1 : -1) * Math.max(1, (max - min) / 50)) && commit) commit(); }, { passive: false });
   wrap.appendChild(k);
-  if (id) LEARN.set(id, { label: learnLabel || label, kind: 'cont', apply: (v) => setV(min + v * (max - min)) });
+  if (id) LEARN.set(id, { label: learnLabel || label, kind: 'cont', apply: (v) => { if (setV(min + v * (max - min)) && commit) commit(); } });
   return { render };
 }
 const pct = (v) => `${v}%`;
@@ -75,6 +77,7 @@ const PAD_KNOBS: Record<string, KnobSpec[]> = {
     ['lfoRate', 'LFO RATE', 0, 100, (v) => `${lfoHz(v).toFixed(1)}HZ`], ['lfoAmt', 'LFO AMT', 0, 100, pct]],
 };
 export function renderPadPage() {
+  if (S.src && S.editPad > S.markers.length) S.editPad = 0;
   const i = S.editPad;
   const P = S.padParams[i];
   const reg = padRegion(i);
@@ -93,7 +96,8 @@ export function initUiKnobs() {
     list.forEach(([param, label, min, max, f]) => fxKnobs.push(makeKnob(wrap, {
       label, min, max, fmt: f, def: FX.DEFAULTS[mod][param], id: `fx.${mod}.${param}`, learnLabel: `${mod.toUpperCase()} ${label}`,
       get: () => S.fx[mod][param],
-      set: (v) => { S.fx[mod][param] = v; updateFx(); changed(); },
+      set: (v) => { S.fx[mod][param] = v; updateFx(); },
+      commit: changed,
     })));
   });
   Object.entries(PAD_KNOBS).forEach(([grp, list]) => {
@@ -101,7 +105,8 @@ export function initUiKnobs() {
     list.forEach(([param, label, min, max, f]) => padKnobs.push(makeKnob(wrap, {
       label, min, max, fmt: f, def: PAD_DEF[param], id: `pad.${param}`, learnLabel: `PAD ${label}`,
       get: () => S.padParams[S.editPad][param],
-      set: (v) => { S.padParams[S.editPad][param] = v; if (param === 'tune') renderPadPage(); changed(); },
+      set: (v) => { S.padParams[S.editPad][param] = v; if (param === 'tune') renderPadPage(); },
+      commit: changed,
     })));
   });
 }

@@ -24,9 +24,11 @@ export async function playSelection(restart = false) {
 }
 export function stopPreview() {
   const had = !!S.preview;
-  if (S.preview) { try { S.preview.node.stop(); } catch (e) { /* noop */ } }
+  if (!had) return;
+  try { S.preview.node.stop(); } catch (e) { /* noop */ }
   S.preview = null;
-  if (had) { S.playhead = null; drawWave(); }
+  S.playhead = null;
+  drawWave();
   if ($('.play')) updateTransport();
   updateNoise();
 }
@@ -36,11 +38,12 @@ export function animate() {
   rafOn = true;
   const loop = () => {
     if (S.view !== 'open') { rafOn = false; return; } // hidden: no redraws
-    drawWave();
     const ph = S.playhead;
-    const alive = ph && (ph.loop || S.ctx.currentTime < ph.t0 + ((ph.to - ph.from) * ph.buf.duration) / (ph.rate || 1) + 0.05);
+    const alive = !!(ph && (ph.loop || S.ctx.currentTime < ph.t0 + ((ph.to - ph.from) * ph.buf.duration) / (ph.rate || 1) + 0.05));
+    if (ph && !alive) { S.playhead = null; drawWave(); }
+    else if (alive) drawWave();
     if (alive || S.playing || S.held.size) requestAnimationFrame(loop);
-    else { rafOn = false; S.playhead = null; drawWave(); }
+    else rafOn = false;
   };
   requestAnimationFrame(loop);
 }

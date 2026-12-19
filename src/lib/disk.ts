@@ -17,6 +17,7 @@ function db() {
       r.onsuccess = () => {
         // a newer FLIP (after an update) needs to upgrade the database: let it, reopen on next use
         r.result.onversionchange = () => { r.result.close(); dbp = null; };
+        r.result.onclose = () => { dbp = null; };
         res(r.result);
       };
       r.onerror = () => { dbp = null; rej(r.error); };
@@ -39,9 +40,10 @@ const tx = async (stores, mode, fn) => {
 const req = (r: IDBRequest): Promise<any> => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
 async function save(key, meta, audio) {
-  await tx(['meta', 'audio'], 'readwrite', (m, a) => {
+  const stores = audio !== undefined ? ['meta', 'audio'] : ['meta'];
+  await tx(stores, 'readwrite', (m, a) => {
     m.put(meta, key);
-    if (audio !== undefined) a.put(audio, key);
+    if (audio !== undefined && a) a.put(audio, key);
   });
 }
 async function loadMeta(key) {

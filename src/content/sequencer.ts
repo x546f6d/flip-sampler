@@ -1,10 +1,11 @@
 import type { StepOpts, Target } from './types';
-import { DR, KEYS, MAXSTEPS, NR_OPTS, ROWS, TRACKS, hash01 } from './config';
+import { DR, KEYS, MAXSTEPS, NR_OPTS, PATS, ROWS, TRACKS, hash01 } from './config';
 import { S } from './state';
 import { resumeAudio, updateNoise } from './engine';
 import { click, duck, playBuf, playDrum, playPad } from './voices';
 import { recordHit, triggerHit } from './live';
 import { stopStemPreview } from './stems';
+import { stopCratePreview } from './crate';
 import { keysSound } from './keys';
 import { flashPad } from './ui/pads';
 import { renderPatButtons, showPosition } from './ui/grid';
@@ -165,12 +166,18 @@ export function scheduleStep(tgt: Target, gpos: number, t: number, opts: StepOpt
   return L;
 }
 
+let playGen = 0;
+let starting = false;
 function startClock(freeRun = false) {
   clearInterval(S.timer);
+  const gen = ++playGen;
   S.pos = 0;
   S.nextTime = S.ctx.currentTime + 0.06;
   S.anchor = { time: S.nextTime, pos: 0 };
-  if (!freeRun) { S.playLetter = S.cur; S.patStart = 0; S.queued = null; }
+  if (!freeRun) {
+    S.playLetter = S.cur; S.patStart = 0; S.queued = null;
+    PATS.forEach((p) => S.patterns[p].events.forEach((e) => { delete e.recAt; }));
+  }
   const tick = () => {
     const now = S.ctx.currentTime;
     if (now - S.nextTime > 0.25) {
@@ -187,7 +194,7 @@ function startClock(freeRun = false) {
       const L = scheduleStep(S.live, S.pos, S.nextTime, S.playing ? ALL : { repeatOnly: true });
       if (S.playing && S.view === 'open') {
         const g = S.pos;
-        setTimeout(() => S.playing && showPosition(L, g), Math.max(0, (S.nextTime - S.ctx.currentTime) * 1000));
+        setTimeout(() => gen === playGen && S.playing && showPosition(L, g), Math.max(0, (S.nextTime - S.ctx.currentTime) * 1000));
       }
       S.nextTime += stepDur();
       S.pos++;
@@ -197,20 +204,28 @@ function startClock(freeRun = false) {
   S.timer = setInterval(tick, 25);
 }
 export async function toggleBeat() {
-  await resumeAudio();
-  if (S.playing) return stopBeat();
-  if (!S.kitBuffers.length) S.kitBuffers = await DR.loadKit(S.ctx, S.kitId === 'custom' ? 'boombap' : S.kitId);
-  stopPreview(); stopStemPreview();
-  S.freeRun = false;
-  S.playing = true;
-  if (S.rec.armed) S.rec.take++;
-  startClock(false);
-  updateTransport(); updateNoise();
-  animate();
+  if (starting) return;
+  starting = true;
+  try {
+    await resumeAudio();
+    if (S.playing) { stopBeat(); return; }
+    if (!S.kitBuffers.length) S.kitBuffers = await DR.loadKit(S.ctx, S.kitId === 'custom' ? 'boombap' : S.kitId);
+    stopPreview(); stopStemPreview();
+    S.freeRun = false;
+    S.playing = true;
+    if (S.rec.armed) S.rec.take++;
+    startClock(false);
+    updateTransport(); updateNoise();
+    animate();
+  } finally {
+    starting = false;
+  }
 }
 export function stopBeat() {
+  playGen++;
   S.playing = false;
   clearInterval(S.timer);
+  stopCratePreview();
   const now = S.ctx.currentTime;
   ['loop', 'open'].forEach((k) => { if (S.live.v[k]) { try { S.live.v[k].stop(now + 0.01); } catch (e) { /* noop */ } S.live.v[k] = null; } });
   Object.values(S.live.v.choke).forEach((list) => list.forEach((v) => v.kill(now)));

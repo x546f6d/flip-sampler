@@ -12,9 +12,8 @@ import { generateKeys } from '../keys';
 import { doExport } from '../export';
 import { changed, exportProjectFile, importProjectFile, newProject, saveProject } from '../projects';
 import { $, $$ } from './panel';
-import { renderPads } from './pads';
 import { renderPadPage } from './knobs';
-import { renderGrid, renderPatButtons, renderSong } from './grid';
+import { renderGrid, renderPatButtons, renderSong, showPosition } from './grid';
 import { syncKeysControls, updateKeyDisplay } from './keys';
 import { drawWave, snapMarkers } from './wave';
 import { syncBeatControls, syncFxControls, syncPerform, syncSampleControls, toast, updateInfo, updateTransport } from './updaters';
@@ -26,7 +25,7 @@ const equalChops = (n) => {
   if (!S.src) return toast('Sample something first.');
   snapshot();
   S.markers = snapMarkers(Array.from({ length: n - 1 }, (_, i) => (i + 1) / n));
-  renderPads(); drawWave(); updateInfo(); renderPadPage(); changed();
+  drawWave(); updateInfo(); renderPadPage(); changed();
 };
 
 export function initUiWire() {
@@ -76,10 +75,10 @@ export function initUiWire() {
     if (!m.length) return toast('No clear hits. Try ÷8 or double-click to place chops.');
     snapshot();
     S.markers = snapMarkers(m);
-    renderPads(); drawWave(); updateInfo(); renderPadPage(); changed();
+    drawWave(); updateInfo(); renderPadPage(); changed();
     toast(`Found ${m.length + 1} chops. Drag the dotted lines to fine-tune.`);
   });
-  on('.chop-clr', 'click', () => { snapshot(); S.markers = []; renderPads(); drawWave(); updateInfo(); renderPadPage(); changed(); });
+  on('.chop-clr', 'click', () => { snapshot(); S.markers = []; drawWave(); updateInfo(); renderPadPage(); changed(); });
   $$('.bank').forEach((b) => b.addEventListener('click', () => { S.bank = b.dataset.bank; if (S.bank !== 'A') S.levels.on = false; syncPerform(); changed(); }));
   on('.lv', 'click', () => {
     S.levels.on = !S.levels.on;
@@ -106,12 +105,14 @@ export function initUiWire() {
   on('.t-play', 'click', toggleBeat);
   on('.t-rec', 'click', () => { S.rec.armed = !S.rec.armed; if (S.rec.armed && S.playing) S.rec.take++; updateTransport(); if (S.rec.armed) toast(S.playing ? 'Recording: play the pads.' : 'REC armed. Press PLAY, then play the pads.'); });
   on('.t-tap', 'click', tapTempo);
-  on('.t-bpm', 'change', (e) => setBpm(+e.target.value));
+  on('.t-bpm', 'change', (e) => { setBpm(+e.target.value); e.target.value = String(S.bpm); });
   on('.t-click', 'click', () => { S.click = !S.click; updateTransport(); changed(); });
   on('.t-song', 'click', () => {
     S.song.on = !S.song.on;
     if (S.song.on && !S.song.chain.length) S.song.chain = [S.cur];
-    updateTransport(); renderSong(); syncBeatControls(); changed();
+    updateTransport(); renderSong(); syncBeatControls();
+    if (!S.playing) showPosition(null, -1);
+    changed();
     if (S.playing) { stopBeat(); toggleBeat(); }
   });
 
@@ -122,7 +123,9 @@ export function initUiWire() {
     S.cur = b.dataset.pat;
     S.gridPage = 0;
     if (S.playing && !songOn()) S.queued = S.cur === S.playLetter ? null : S.cur;
-    renderPatButtons(); renderGrid(); changed();
+    renderPatButtons(); renderGrid();
+    if (!S.playing) showPosition(null, -1);
+    changed();
   }));
   $$('.barsb').forEach((b) => b.addEventListener('click', () => setBars(+b.dataset.bars)));
   $$('.pageb').forEach((b) => b.addEventListener('click', () => { S.gridPage = +b.dataset.page; renderGrid(); }));
@@ -178,7 +181,11 @@ export function initUiWire() {
   $$('.lay').forEach((b) => b.addEventListener('click', () => { S.keys.layers[b.dataset.lay] = !S.keys.layers[b.dataset.lay]; syncKeysControls(); changed(); }));
   $$('.snd').forEach((s) => s.addEventListener('change', () => { S.keys.sounds[s.dataset.part] = s.value; changed(); }));
   on('.gen', 'click', generateKeys);
-  on('.kplay', 'click', async () => { if (!S.keys.result && !S.playing) await generateKeys(); toggleBeat(); });
+  on('.kplay', 'click', async () => {
+    const wasPlaying = S.playing;
+    if (!S.keys.result && !wasPlaying) await generateKeys();
+    if (S.playing === wasPlaying) toggleBeat();
+  });
   on('.kmidi', 'click', () => doExport('midi'));
 
   // disk page
@@ -194,5 +201,9 @@ export function initUiWire() {
   on('.proj-file', 'change', (e) => { if (e.target.files[0]) importProjectFile(e.target.files[0]); e.target.value = ''; });
   on('.proj-name', 'change', (e) => { S.projName = e.target.value.trim() || 'UNTITLED'; changed(); });
   on('.ebars', 'change', (e) => { S.exportBars = +e.target.value; changed(); });
-  $$('.exp').forEach((b) => b.addEventListener('click', async () => { b.classList.add('working'); await doExport(b.dataset.exp); b.classList.remove('working'); }));
+  $$('.exp').forEach((b) => b.addEventListener('click', async () => {
+    if (b.classList.contains('working')) return;
+    b.classList.add('working');
+    try { await doExport(b.dataset.exp); } finally { b.classList.remove('working'); }
+  }));
 }

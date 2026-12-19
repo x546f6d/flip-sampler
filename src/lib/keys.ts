@@ -26,8 +26,13 @@ const pick = (r, arr) => arr[Math.floor(r() * arr.length) % arr.length];
 // ------------------------------------------------------------ analysis
 const FN = 8192;
 let fftN = null;
-function spectrumFrames(channels, sr, a, b, fn) {
+let hannN: Float64Array | null = null;
+function spectrumFrames(channels, _sr, a, b, fn) {
   if (!fftN) fftN = DSP.makeFFT(FN);
+  if (!hannN) {
+    hannN = new Float64Array(FN);
+    for (let n = 0; n < FN; n++) hannN[n] = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / FN);
+  }
   const L = channels[0], R = channels[1] || channels[0];
   const re = new Float64Array(FN), im = new Float64Array(FN);
   const span = Math.max(0, b - a - FN);
@@ -36,8 +41,7 @@ function spectrumFrames(channels, sr, a, b, fn) {
     const s = a + Math.floor((span * f) / Math.max(1, frames - 1 || 1));
     for (let n = 0; n < FN; n++) {
       const i = s + n;
-      const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / FN);
-      re[n] = i < b && i < L.length ? ((L[i] + R[i]) / 2) * w : 0;
+      re[n] = i < b && i < L.length ? ((L[i] + R[i]) / 2) * hannN[n] : 0;
       im[n] = 0;
     }
     fftN(re, im, false);
@@ -45,45 +49,31 @@ function spectrumFrames(channels, sr, a, b, fn) {
   }
 }
 
-// tuning offset in semitones (-0.5..0.5) — samples pitched by non-whole steps stay in tune
-function tuning(channels, sr) {
-  const hist = new Float64Array(50);
-  spectrumFrames(channels, sr, 0, channels[0].length, (re, im) => {
-    for (let k = 2; k < FN / 2 - 1; k++) {
-      if ((k * sr) / FN < 220 || (k * sr) / FN > 3000) continue;
-      const m = Math.hypot(re[k], im[k]);
-      const a = Math.hypot(re[k - 1], im[k - 1]), c = Math.hypot(re[k + 1], im[k + 1]);
-      if (m < a || m < c) continue; // spectral peaks only
-      // parabolic interpolation on log magnitude for sub-bin frequency
-      const la = Math.log(a + 1e-12), lb = Math.log(m + 1e-12), lc = Math.log(c + 1e-12);
-      const den = la - 2 * lb + lc;
-      const delta = den !== 0 ? (0.5 * (la - lc)) / den : 0;
-      const hz = ((k + delta) * sr) / FN;
-      const midi = 69 + 12 * Math.log2(hz / 440);
-      const dev = midi - Math.round(midi);
-      hist[Math.min(49, Math.floor((dev + 0.5) * 50))] += m;
-    }
-  });
-  let best = 0;
-  for (let i = 1; i < 50; i++) if (hist[i] > hist[best]) best = i;
-  if (hist[best] <= 0) return 0;
-  return (best + 0.5) / 50 - 0.5;
+function projectChroma(sumSqrtMag: Float64Array, sr: number, tune: number) {
+  const c = new Float64Array(12);
+  const minK = Math.max(1, Math.ceil((60 * FN) / sr));
+  const maxK = Math.min(FN / 2 - 1, Math.floor((2100 * FN) / sr));
+  for (let k = minK; k <= maxK; k++) {
+    const hz = (k * sr) / FN;
+    const midi = 69 + 12 * Math.log2(hz / 440) - tune;
+    const near = Math.round(midi);
+    const w = Math.max(0, 1 - 2 * Math.abs(midi - near));
+    c[((near % 12) + 12) % 12] += sumSqrtMag[k] * w;
+  }
+  const mx = Math.max(...c) || 1;
+  return [...c].map((v) => v / mx);
 }
 
 function chroma(channels, sr, a, b, tune) {
-  const c = new Float64Array(12);
+  const sumSqrtMag = new Float64Array(FN / 2);
+  const minK = Math.max(1, Math.ceil((60 * FN) / sr));
+  const maxK = Math.min(FN / 2 - 1, Math.floor((2100 * FN) / sr));
   spectrumFrames(channels, sr, a, b, (re, im) => {
-    for (let k = 1; k < FN / 2; k++) {
-      const hz = (k * sr) / FN;
-      if (hz < 60 || hz > 2100) continue;
-      const midi = 69 + 12 * Math.log2(hz / 440) - tune;
-      const near = Math.round(midi);
-      const w = Math.max(0, 1 - 2 * Math.abs(midi - near));
-      c[((near % 12) + 12) % 12] += Math.sqrt(Math.hypot(re[k], im[k])) * w;
+    for (let k = minK; k <= maxK; k++) {
+      sumSqrtMag[k] += Math.sqrt(Math.sqrt(re[k] * re[k] + im[k] * im[k]));
     }
   });
-  const mx = Math.max(...c) || 1;
-  return [...c].map((v) => v / mx);
+  return projectChroma(sumSqrtMag, sr, tune);
 }
 
 const MAJP = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -128,8 +118,36 @@ function detectChord(ch, key) {
 function analyze(buf) {
   const ch = DSP.getChannels(buf);
   const sr = buf.sampleRate;
-  const tune = tuning(ch, sr);
-  const chr = chroma(ch, sr, 0, ch[0].length, tune);
+  const hist = new Float64Array(50);
+  const sumSqrtMag = new Float64Array(FN / 2);
+  const minTK = Math.max(2, Math.ceil((220 * FN) / sr));
+  const maxTK = Math.min(FN / 2 - 2, Math.floor((3000 * FN) / sr));
+  const minCK = Math.max(1, Math.ceil((60 * FN) / sr));
+  const maxCK = Math.min(FN / 2 - 1, Math.floor((2100 * FN) / sr));
+  spectrumFrames(ch, sr, 0, ch[0].length, (re, im) => {
+    let a = Math.sqrt(re[minTK - 1] * re[minTK - 1] + im[minTK - 1] * im[minTK - 1]);
+    let m = Math.sqrt(re[minTK] * re[minTK] + im[minTK] * im[minTK]);
+    for (let k = minTK; k <= maxTK; k++) {
+      const c = Math.sqrt(re[k + 1] * re[k + 1] + im[k + 1] * im[k + 1]);
+      if (m >= a && m >= c) {
+        const la = Math.log(a + 1e-12), lb = Math.log(m + 1e-12), lc = Math.log(c + 1e-12);
+        const den = la - 2 * lb + lc;
+        const delta = den !== 0 ? (0.5 * (la - lc)) / den : 0;
+        const hz = ((k + delta) * sr) / FN;
+        const midi = 69 + 12 * Math.log2(hz / 440);
+        const dev = midi - Math.round(midi);
+        hist[Math.min(49, Math.floor((dev + 0.5) * 50))] += m;
+      }
+      a = m; m = c;
+    }
+    for (let k = minCK; k <= maxCK; k++) {
+      sumSqrtMag[k] += Math.sqrt(Math.sqrt(re[k] * re[k] + im[k] * im[k]));
+    }
+  });
+  let best = 0;
+  for (let i = 1; i < 50; i++) if (hist[i] > hist[best]) best = i;
+  const tune = hist[best] > 0 ? (best + 0.5) / 50 - 0.5 : 0;
+  const chr = projectChroma(sumSqrtMag, sr, tune);
   const key = detectKey(chr);
   return { tune, chroma: chr, key, ch, sr };
 }
@@ -303,9 +321,11 @@ function generate(opts) {
         const res = allowed(62, 84, [tonic, (ch.root) % 12]);
         cands = res.length ? res : cands;
       }
-      cands.sort((a, b2) => Math.abs(a - last) - Math.abs(b2 - last) + (r() - 0.5) * 3);
-      let m = cands[Math.min(cands.length - 1, Math.floor(r() * Math.min(3, cands.length)))];
-      if (m === last && ++repeats > 1) { m = cands.find((x) => x !== last) || m; repeats = 0; }
+      const scored = cands.map((n) => ({ n, s: Math.abs(n - last) + (r() - 0.5) * 3 }));
+      scored.sort((a, b2) => a.s - b2.s);
+      const sorted = scored.map((x) => x.n);
+      let m = sorted[Math.min(sorted.length - 1, Math.floor(r() * Math.min(3, sorted.length)))];
+      if (m === last && ++repeats > 1) { m = sorted.find((x) => x !== last) || m; repeats = 0; }
       if (m !== last) repeats = 0;
       last = m;
       events.push({ part: 'melody', t: beat, d: ending ? Math.max(0.125, Math.min(4 - t, Math.max(d, 1))) : d, m, v: strong ? 0.85 : 0.68 + r() * 0.1 });
@@ -425,40 +445,20 @@ function voice(ctx, dest, inst, midi, when, dur, vel = 0.8, tune = 0) {
 
 // ------------------------------------------------------------ MIDI
 function midiFile(result, bpm, layers) {
-  const PPQ = 480;
-  const vlq = (n) => { n = Math.max(0, Math.round(n)); const b = [n & 0x7f]; while ((n >>>= 7)) b.unshift((n & 0x7f) | 0x80); return b; };
-  const str = (s) => [...s].map((c) => c.charCodeAt(0) & 0x7f);
-  const track = (bytes) => { const l = bytes.length; return [...str('MTrk'), (l >>> 24) & 255, (l >>> 16) & 255, (l >>> 8) & 255, l & 255, ...bytes]; };
-  const us = Math.round(60000000 / bpm);
-  const t0 = [0, 0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255, 0, 0xff, 0x58, 4, 4, 2, 24, 8, 0, 0xff, 0x2f, 0];
-  const tracks = [track(t0)];
   const parts: [string, string, number, number][] = [['chords', 'Chords', 0, 4], ['melody', 'Melody', 1, 73], ['bass', 'Bass', 2, 33]];
-  for (const [part, name, chn, prog] of parts) {
+  const tracks = [];
+  for (const [part, name, ch, program] of parts) {
     if (!layers[part]) continue;
-    const notes = result.events.filter((e) => e.part === part).map((e) => {
-      const on = Math.max(0, Math.round((e.t + ((e.off || 0) * bpm) / 60) * PPQ));
-      const off = Math.max(on + 1, Math.round((e.t + e.d) * PPQ));
-      const vel = Math.max(1, Math.min(127, Math.round(e.v * 127)));
-      return { m: e.m, on, off, vel };
-    }).sort((a, b) => a.on - b.on || a.m - b.m);
-    const active = new Map<number, { m: number; on: number; off: number; vel: number }>();
-    for (const cur of notes) {
-      const prev = active.get(cur.m);
-      if (prev && prev.off > cur.on) prev.off = Math.max(prev.on + 1, cur.on);
-      active.set(cur.m, cur);
-    }
-    const ev = [];
-    for (const cur of notes) ev.push([cur.on, 0x90 | chn, cur.m, cur.vel], [cur.off, 0x80 | chn, cur.m, 0]);
-    ev.sort((a, b) => a[0] - b[0] || (a[1] & 0xf0) - (b[1] & 0xf0));
-    const bytes = [0, 0xff, 0x03, name.length, ...str(name), 0, 0xc0 | chn, prog];
-    let last = 0;
-    ev.forEach(([t, st, n, v]) => { bytes.push(...vlq(t - last), st, n, v); last = t; });
-    const endT = result.bars * 4 * PPQ;
-    bytes.push(...vlq(Math.max(0, endT - last)), 0xff, 0x2f, 0);
-    tracks.push(track(bytes));
+    const notes = result.events
+      .filter((e) => e.part === part)
+      .map((e) => {
+        const t = e.t + ((e.off || 0) * bpm) / 60;
+        const d = Math.max(0.01, e.t + e.d - t);
+        return { t, d, n: e.m, v: e.v };
+      });
+    tracks.push({ name, ch, program, notes });
   }
-  const hdr = [...str('MThd'), 0, 0, 0, 6, 0, 1, 0, tracks.length, (PPQ >> 8) & 255, PPQ & 255];
-  return new Uint8Array([...hdr, ...tracks.flat()]);
+  return DSP.makeMidi(bpm, tracks, result.bars * 4);
 }
 
 const keyName = (k) => `${NOTE[k.tonic]} ${k.mode === 'major' ? 'maj' : 'min'}`;

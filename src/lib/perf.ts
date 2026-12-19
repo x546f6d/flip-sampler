@@ -45,8 +45,9 @@ function build(ctx) {
     tape.delayTime.setValueAtTime(0, t);
     tape.delayTime.setValueCurveAtTime(curve, t + 0.001, T);
     hold(tapeGain.gain, t);
-    tapeGain.gain.setValueAtTime(1, t);
-    tapeGain.gain.setTargetAtTime(0, t + T * 0.55, T * 0.15);
+    tapeGain.gain.linearRampToValueAtTime(1, t + 0.004);
+    tapeGain.gain.setValueAtTime(1, t + T * 0.5);
+    tapeGain.gain.linearRampToValueAtTime(0, t + T * 0.98);
   }
   function tapeRelease(t = ctx.currentTime) {
     if (!tapeOn) return;
@@ -58,42 +59,42 @@ function build(ctx) {
     tapeGain.gain.setTargetAtTime(1, t + 0.006, 0.01);
   }
 
-  let stut = null;
+  let stut: { t0: number; t1: number; capT: number } | null = null;
   // repeat the slice that starts at t0 and lasts len seconds, until released
   function stutter(t0, len) {
-    const wasStut = !!stut;
+    const prev = stut;
     len = Math.min(3.9, Math.max(0.02, len));
     const t1 = t0 + len;
     [capIn.gain, fb.gain, wet.gain, dry.gain, loop.delayTime].forEach((p) => hold(p, t0));
-    if (wasStut) {
-      ramp(dry.gain, 0, 1, t0, 0.003);
-      ramp(wet.gain, 1, 0, t0, 0.003);
-      ramp(fb.gain, 1, 0, t0, 0.003);
-      ramp(capIn.gain, 0, 1, t0, 0.003);
+    if (prev) {
+      dry.gain.linearRampToValueAtTime(1, t0 + 0.003);
+      wet.gain.linearRampToValueAtTime(0, t0 + 0.003);
+      fb.gain.linearRampToValueAtTime(0, t0 + 0.003);
+      capIn.gain.linearRampToValueAtTime(1, t0 + 0.003);
     } else {
       capIn.gain.setValueAtTime(1, t0);
       fb.gain.setValueAtTime(0, t0);
       wet.gain.setValueAtTime(0, t0);
       dry.gain.setValueAtTime(1, t0);
     }
-    loop.delayTime.setValueAtTime(len, t0 + (wasStut ? 0.004 : 0));
-    const capT = Math.max(t0 + (wasStut ? 0.005 : 0.001), t1 - 0.003);
+    loop.delayTime.setValueAtTime(len, t0 + (prev ? 0.004 : 0));
+    const capT = Math.max(t0 + (prev ? 0.005 : 0.001), t1 - 0.003);
     ramp(capIn.gain, 1, 0, capT, 0.003);
     ramp(fb.gain, 0, 1, capT, 0.003);
     ramp(wet.gain, 0, 1, capT, 0.004);
     ramp(dry.gain, 1, 0, capT, 0.004);
-    stut = { t0, t1 };
+    stut = { t0, t1, capT };
   }
   function stutterRelease(t = ctx.currentTime) {
     if (!stut) return;
-    const beforeFreeze = t < stut.t1;
+    const beforeFreeze = t < stut.capT;
     stut = null;
-    [capIn.gain, fb.gain, wet.gain, dry.gain].forEach((p) => hold(p, t));
+    [capIn.gain, fb.gain, wet.gain, dry.gain, loop.delayTime].forEach((p) => hold(p, t));
     if (beforeFreeze) {
-      dry.gain.setValueAtTime(1, t);
-      wet.gain.setValueAtTime(0, t);
-      fb.gain.setValueAtTime(0, t);
-      capIn.gain.setValueAtTime(1, t);
+      dry.gain.linearRampToValueAtTime(1, t + 0.003);
+      wet.gain.linearRampToValueAtTime(0, t + 0.003);
+      fb.gain.linearRampToValueAtTime(0, t + 0.003);
+      capIn.gain.linearRampToValueAtTime(1, t + 0.003);
     } else {
       ramp(dry.gain, 0, 1, t, 0.005);
       ramp(wet.gain, 1, 0, t, 0.005);

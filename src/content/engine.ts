@@ -1,3 +1,4 @@
+import type { Target } from './types';
 import { FX, MAX_REC_SECONDS, PERF, RING_SECONDS, WORKLET_URL } from './config';
 import { S } from './state';
 import { stopCapture } from './capture';
@@ -43,7 +44,7 @@ export function buildMix(ctx: BaseAudioContext, offline = false, noise = true, n
     duck: { sample: buses.sample.duck.gain, keys: buses.keys.duck.gain },
   };
 }
-export const target = (ctx, mix) => ({ ctx, drumBus: mix.drumBus, sampleBus: mix.sampleBus, keysBus: mix.keysBus, duck: mix.duck, v: { choke: {} } });
+export const target = (ctx, mix): Target => ({ ctx, drumBus: mix.drumBus, sampleBus: mix.sampleBus, keysBus: mix.keysBus, duck: mix.duck, v: { choke: {} } });
 
 export function initAudio() {
   if (S.ctx) return;
@@ -59,7 +60,7 @@ export function initAudio() {
   S.capMute.connect(S.ctx.destination);
   setupRecorder();
   setInterval(ensureCapture, 1000);
-  loadKit(S.kitId, { keepPattern: true, quiet: true });
+  if (S.audioLoaded) loadKit(S.kitId, { keepPattern: true, quiet: true });
 }
 async function setupRecorder() {
   try {
@@ -154,7 +155,6 @@ export function ensureCapture() {
     S.capTrack = track;
     S.capNode = node;
   } catch (e) {
-    S.video = v;
     console.debug('[FLIP] capture not ready', e);
   }
   updateListenDot();
@@ -164,25 +164,34 @@ function ingest(L, R, copy) {
   const v = S.video;
   const playing = !!v && !v.paused && !v.ended && v.readyState > 2;
   S.listening = playing && !!S.capTrack;
-  if (!playing) return;
+  if (!playing) {
+    if (!copy && S.recorder && S.recorderType === 'worklet') {
+      try { (S.recorder as AudioWorkletNode).port.postMessage([L, R], [L.buffer, R.buffer]); } catch (e) { /* noop */ }
+    }
+    return;
+  }
   const n = L.length;
   if (!S.ring) {
     const len = Math.ceil(RING_SECONDS * S.sr);
     S.ring = [new Float32Array(len), new Float32Array(len)];
   }
   const len = S.ring[0].length;
-  let p = S.ringPos;
-  for (let i = 0; i < n; i++) {
-    S.ring[0][p] = L[i];
-    S.ring[1][p] = R[i];
-    if (++p === len) p = 0;
+  const p = S.ringPos;
+  const first = Math.min(n, len - p);
+  S.ring[0].set(L.subarray(0, first), p);
+  S.ring[1].set(R.subarray(0, first), p);
+  if (first < n) {
+    S.ring[0].set(L.subarray(first), 0);
+    S.ring[1].set(R.subarray(first), 0);
   }
-  S.ringPos = p;
+  S.ringPos = (p + n) % len;
   S.ringFilled = Math.min(len, S.ringFilled + n);
   if (S.recording) {
     S.recChunks.push(copy ? [L.slice(), R.slice()] : [L, R]);
     S.recLen += n;
     if (S.recLen > MAX_REC_SECONDS * S.sr) setTimeout(stopCapture, 0);
+  } else if (!copy && S.recorder && S.recorderType === 'worklet') {
+    try { (S.recorder as AudioWorkletNode).port.postMessage([L, R], [L.buffer, R.buffer]); } catch (e) { /* noop */ }
   }
 }
 export const videoTitle = () => {

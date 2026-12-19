@@ -29,7 +29,7 @@ export function applyGroove(id, announce = true) {
   const g = DR.parseGroove(kit.groove);
   const pat = curPat();
   ROWS.forEach((r) => { pat.rows[r] = g[r].concat(new Array(MAXSTEPS - 16).fill(0)); if (pat.lanes) delete pat.lanes[r]; });
-  if (pat.bars > 1) setBars(pat.bars, true);
+  for (let s = 16; s < pat.bars * 16; s++) ROWS.forEach((r) => (pat.rows[r][s] = pat.rows[r][s % 16]));
   S.bpm = kit.bpm; S.swing = kit.swing; S.humanize = kit.humanize;
   S.patternEdited = false;
   touchPat(pat);
@@ -95,12 +95,12 @@ export function bpmFromSample() {
   changed();
   toast(`BPM set to ${S.bpm}, so your loop = ${best.b} bar${best.b > 1 ? 's' : ''}.`);
 }
-export function setBpm(v) {
+export function setBpm(v, quiet = false) {
   const old = S.bpm;
   const next = clamp(Math.round(v * 10) / 10 || 90, 50, 200);
   if ((S.playing || S.freeRun) && S.ctx) S.anchor = { time: S.ctx.currentTime, pos: posNow() }; // future steps use the new tempo
   S.bpm = next;
-  if (old !== S.bpm) { syncBeatControls(); updateFx(); changed(); }
+  if (old !== S.bpm) { syncBeatControls(); updateFx(); if (!quiet) changed(); }
 }
 export function tapTempo() {
   const now = performance.now();

@@ -1,4 +1,4 @@
-import { NPADS } from './config';
+import { NPADS, clamp } from './config';
 import { LEARN, S } from './state';
 import { stopBeat, toggleBeat } from './sequencer';
 import { padDown, padUp } from './live';
@@ -43,12 +43,19 @@ function midiBlink() {
   ledT = setTimeout(() => l.classList.remove('on'), 90);
 }
 export function onMidi(data, ts, viaBridge) {
-  if (S.view !== 'open' || document.hidden) return;
+  const st = data[0];
+  const hidden = S.view !== 'open' || document.hidden;
+  if (hidden) {
+    // always allow clock stop and note-off for held pads so nothing sticks when hidden
+    if (st === 0xfc) { S.clockTicks = []; if (S.midi.clock === 'ext' && S.playing) stopBeat(); return; }
+    const type = st & 0xf0, d1 = data[1], d2 = data[2] || 0;
+    if ((type === 0x80 || (type === 0x90 && d2 === 0)) && S.held.has('n' + d1)) noteOff(d1);
+    return;
+  }
   if (viaBridge) {
     if (S.midi.direct && S.midi.inputs.length) return; // already hearing it directly
     if (!S.midi.bridge) { S.midi.bridge = true; renderMidi(); }
   }
-  const st = data[0];
   if (st === 0xf8) return clockTick(ts);
   if (st === 0xfa || st === 0xfb) { S.clockTicks = []; if (S.midi.clock === 'ext' && !S.playing) toggleBeat(); return; }
   if (st === 0xfc) { S.clockTicks = []; if (S.midi.clock === 'ext' && S.playing) stopBeat(); return; }
@@ -105,7 +112,8 @@ function clockTick(ts) {
   if (t.length >= 25) {
     const per = (t[t.length - 1] - t[0]) / (t.length - 1);
     const bpm = 60000 / (per * 24);
-    if (bpm > 40 && bpm < 250 && Math.abs(bpm - S.bpm) > 0.25) setBpm(Math.round(bpm * 10) / 10);
+    const next = clamp(Math.round(bpm * 10) / 10, 50, 200);
+    if (bpm > 40 && bpm < 250 && Math.abs(next - S.bpm) > 0.25) setBpm(next, true);
   }
 }
 // MIDI learn: LEARN -> click a control -> move a knob / press a button on the controller

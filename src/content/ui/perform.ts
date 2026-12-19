@@ -21,6 +21,7 @@ export function renderPerfButtons() {
 // mark it held at once: a quick tap can let go before the audio engine has woken up
 const holdDown = async (b) => { b.classList.add('on'); await resumeAudio(); if (b.classList.contains('on')) perfAction(b.dataset.perf, true); };
 const holdUp = (b) => { if (!b.classList.contains('on')) return; b.classList.remove('on'); perfAction(b.dataset.perf, false); };
+export const releasePerfHolds = () => $$('.hold.on').forEach(holdUp);
 const center = () => (S.wview[0] + S.wview[1]) / 2;
 
 export function initUiPerform() {
@@ -32,16 +33,16 @@ export function initUiPerform() {
     fmt: (v) => (v === 0 ? 'OFF' : v < 0 ? `LP ${-v}` : `HP ${v}`),
   });
   $$('.hold').forEach((b) => {
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } holdDown(b); });
+    b.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } holdDown(b); });
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => b.addEventListener(t, () => holdUp(b)));
-    LEARN.set(b.dataset.learn, { label: b.dataset.perf === 'tape' ? 'TAPE STOP' : `STUTTER ${b.textContent}`, kind: 'hold', apply: (v, kind) => (kind === 'on' ? holdDown(b) : holdUp(b)) });
+    LEARN.set(b.dataset.learn, { label: b.dataset.perf === 'tape' ? 'TAPE STOP' : `STUTTER ${b.textContent}`, kind: 'hold', apply: (_v, kind) => (kind === 'on' ? holdDown(b) : holdUp(b)) });
   });
   $$('.mb.wide, .sb.wide').forEach((b) => b.addEventListener('click', () => toggleMute(b.dataset.track, b.classList.contains('sb'))));
   on('.unmute', 'click', () => { S.mute = {}; S.solo = {}; liveMuteChanged(); renderMutes(); changed(); });
   $$('[data-learn^="mute."], [data-learn^="solo."]').forEach((b) => {
     const [kind, tr] = b.dataset.learn.split('.');
     const label = `${kind.toUpperCase()} ${(ROWS.includes(tr) ? S.labels[ROWS.indexOf(tr)] || tr : tr).toUpperCase()}`;
-    LEARN.set(b.dataset.learn, { label, kind: 'btn', apply: (v, k) => { if (k === 'on') toggleMute(tr, kind === 'solo'); } });
+    LEARN.set(b.dataset.learn, { label, kind: 'btn', apply: (_v, k) => { if (k === 'on') toggleMute(tr, kind === 'solo'); } });
   });
   on('.snap', 'click', () => { S.snap = !S.snap; $('.snap').classList.toggle('on', S.snap); changed(); toast(S.snap ? 'SNAP on: cuts land on zero crossings (no clicks).' : 'SNAP off.'); });
   on('.z-in', 'click', () => zoomAt(center(), 0.5));
@@ -66,6 +67,6 @@ export function initUiPerform() {
       const el = $(sel);
       const id = 'btn.' + label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
       el.dataset.learn = id;
-      LEARN.set(id, { label, kind: 'btn', apply: (v, k) => { if (k === 'on') el.click(); } });
+      LEARN.set(id, { label, kind: 'btn', apply: (_v, k) => { if (k === 'on') el.click(); } });
     });
 }

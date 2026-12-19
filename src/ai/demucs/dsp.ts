@@ -1,73 +1,82 @@
 // @ts-nocheck
 // Vendored from demucs-js 1.0.0 (https://github.com/bakkot/demucs-js), MIT License, Copyright (c) 2014 Kevin Gibbons
 // and contributors. A JavaScript port of Meta's Demucs (MIT). Unchanged except for import paths.
-/**
- * Cooley-Tukey FFT algorithm
- */
-export function fft(realInput, imagInput = null) {
-    const n = realInput.length;
-    // Check if power of 2
+// Cached radix-2 Cooley-Tukey FFT plans (bit-reversal + twiddle tables per size)
+const fftPlans = new Map();
+function getFftPlan(n) {
+    let plan = fftPlans.get(n);
+    if (plan) return plan;
     if ((n & (n - 1)) !== 0) {
         throw new Error('FFT size must be power of 2');
     }
-    const real = new Float32Array(realInput);
-    const imag = imagInput ? new Float32Array(imagInput) : new Float32Array(n);
-    // Bit-reversal permutation
-    let j = 0;
-    for (let i = 0; i < n - 1; i++) {
-        if (i < j) {
-            [real[i], real[j]] = [real[j], real[i]];
-            [imag[i], imag[j]] = [imag[j], imag[i]];
-        }
-        let k = n >> 1;
-        while (k <= j) {
-            j -= k;
-            k >>= 1;
-        }
-        j += k;
+    const bits = Math.round(Math.log2(n));
+    const rev = new Uint32Array(n);
+    for (let i = 0; i < n; i++) {
+        let r = 0;
+        for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
+        rev[i] = r;
     }
-    // Cooley-Tukey decimation-in-time
+    const cos = new Float64Array(n >> 1);
+    const sin = new Float64Array(n >> 1);
+    for (let i = 0; i < (n >> 1); i++) {
+        const a = (-2 * Math.PI * i) / n;
+        cos[i] = Math.cos(a);
+        sin[i] = Math.sin(a);
+    }
+    plan = { rev, cos, sin };
+    fftPlans.set(n, plan);
+    return plan;
+}
+function fftInPlace(real, imag, inverse) {
+    const n = real.length;
+    const { rev, cos, sin } = getFftPlan(n);
+    for (let i = 0; i < n; i++) {
+        const j = rev[i];
+        if (j > i) {
+            let t = real[i]; real[i] = real[j]; real[j] = t;
+            t = imag[i]; imag[i] = imag[j]; imag[j] = t;
+        }
+    }
+    const sign = inverse ? -1 : 1;
     for (let len = 2; len <= n; len <<= 1) {
         const halfLen = len >> 1;
-        const angle = (-2 * Math.PI) / len;
+        const step = n / len;
         for (let i = 0; i < n; i += len) {
-            let wr = 1, wi = 0;
-            for (let j = 0; j < halfLen; j++) {
+            for (let j = 0, tw = 0; j < halfLen; j++, tw += step) {
                 const k = i + j;
                 const l = k + halfLen;
-                const tr = wr * real[l] - wi * imag[l];
-                const ti = wr * imag[l] + wi * real[l];
+                const wr = cos[tw];
+                const wi = sign * sin[tw];
+                const rl = real[l], il = imag[l];
+                const tr = wr * rl - wi * il;
+                const ti = wr * il + wi * rl;
                 real[l] = real[k] - tr;
                 imag[l] = imag[k] - ti;
                 real[k] += tr;
                 imag[k] += ti;
-                const wtemp = wr;
-                wr = wtemp * Math.cos(angle) - wi * Math.sin(angle);
-                wi = wtemp * Math.sin(angle) + wi * Math.cos(angle);
             }
         }
     }
+    if (inverse) {
+        const inv = 1 / n;
+        for (let i = 0; i < n; i++) {
+            real[i] *= inv;
+            imag[i] *= inv;
+        }
+    }
+}
+export function fft(realInput, imagInput = null) {
+    const n = realInput.length;
+    const real = new Float32Array(realInput);
+    const imag = imagInput ? new Float32Array(imagInput) : new Float32Array(n);
+    fftInPlace(real, imag, false);
     return { real, imag };
 }
-/**
- * Inverse FFT
- */
 export function ifft(realInput, imagInput) {
-    const n = realInput.length;
-    // IFFT = conj(FFT(conj(x))) / n
-    // Conjugate input
-    const imagConj = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-        imagConj[i] = -imagInput[i];
-    }
-    // Forward FFT
-    const result = fft(realInput, imagConj);
-    // Conjugate and normalize output
-    for (let i = 0; i < n; i++) {
-        result.real[i] /= n;
-        result.imag[i] = -result.imag[i] / n;
-    }
-    return result;
+    const real = new Float32Array(realInput);
+    const imag = new Float32Array(imagInput);
+    fftInPlace(real, imag, true);
+    return { real, imag };
 }
 export function hannWindow(n) {
     const window = new Float32Array(n);
@@ -90,8 +99,7 @@ function padReflect(arr, padLeft, padRight) {
     }
     // Reflect left
     for (let i = 0; i < padLeft; i++) {
-        const srcIdx = padLeft - i;
-        result[i] = result[srcIdx];
+        result[i] = arr[padLeft - i];
     }
     // Reflect right
     for (let i = 0; i < padRight; i++) {
@@ -187,22 +195,22 @@ export function stft(x, nFft, hopLength, window, normalized = true, center = tru
     const imagOut = new Float32Array(batch * numFreqs * numFrames);
     // Normalization factor
     const norm = normalized ? 1.0 / Math.sqrt(nFft) : 1.0;
+    const frameReal = new Float32Array(nFft);
+    const frameImag = new Float32Array(nFft);
     for (let b = 0; b < batch; b++) {
+        const bIn = b * inputLength;
+        const bOut = b * numFreqs * numFrames;
         for (let frame = 0; frame < numFrames; frame++) {
-            const frameStart = frame * hopLength;
-            // Apply window and prepare for FFT
-            const frameData = new Float32Array(nFft);
+            const frameStart = bIn + frame * hopLength;
             for (let i = 0; i < nFft; i++) {
-                const idx = b * inputLength + frameStart + i;
-                frameData[i] = inputData[idx] * window[i] * norm;
+                frameReal[i] = inputData[frameStart + i] * window[i] * norm;
+                frameImag[i] = 0;
             }
-            // Compute FFT
-            const { real, imag } = fft(frameData);
-            // Store only positive frequencies (up to Nyquist)
+            fftInPlace(frameReal, frameImag, false);
             for (let freq = 0; freq < numFreqs; freq++) {
-                const outIdx = b * numFreqs * numFrames + freq * numFrames + frame;
-                realOut[outIdx] = real[freq];
-                imagOut[outIdx] = imag[freq];
+                const outIdx = bOut + freq * numFrames + frame;
+                realOut[outIdx] = frameReal[freq];
+                imagOut[outIdx] = frameImag[freq];
             }
         }
     }
@@ -246,40 +254,26 @@ export function spec(x) {
     const paddedX = pad1d(x, [pad, paddingRight], 'reflect');
     // Compute spectrogram
     const z = spectro(paddedX, 4096, hl);
-    // z[..., :-1, :] - remove last frequency bin
+    // Drop last frequency bin and slice time frames [2:2+le] in one pass
     const zShape = z.real.shape;
-    const newFreqs = zShape[zShape.length - 2] - 1;
+    const oldFreqs = zShape[zShape.length - 2];
+    const newFreqs = oldFreqs - 1;
     const frames = zShape[zShape.length - 1];
-    const outerSize = z.real.data.length / (zShape[zShape.length - 2] * frames);
-    const newShape = [...zShape];
-    newShape[newShape.length - 2] = newFreqs;
-    const newSize = newShape.reduce((a, b) => a * b, 1);
-    const newReal = new Float32Array(newSize);
-    const newImag = new Float32Array(newSize);
-    for (let i = 0; i < outerSize; i++) {
-        for (let freq = 0; freq < newFreqs; freq++) {
-            for (let frame = 0; frame < frames; frame++) {
-                const oldIdx = i * zShape[zShape.length - 2] * frames + freq * frames + frame;
-                const newIdx = i * newFreqs * frames + freq * frames + frame;
-                newReal[newIdx] = z.real.data[oldIdx];
-                newImag[newIdx] = z.imag.data[oldIdx];
-            }
-        }
-    }
-    // z[..., 2:2+le] - slice frames
-    const slicedShape = [...newShape];
+    const outerSize = z.real.data.length / (oldFreqs * frames);
+    const slicedShape = [...zShape];
+    slicedShape[slicedShape.length - 2] = newFreqs;
     slicedShape[slicedShape.length - 1] = le;
-    const slicedSize = slicedShape.reduce((a, b) => a * b, 1);
+    const slicedSize = outerSize * newFreqs * le;
     const slicedReal = new Float32Array(slicedSize);
     const slicedImag = new Float32Array(slicedSize);
     for (let i = 0; i < outerSize; i++) {
+        const iIn = i * oldFreqs * frames;
+        const iOut = i * newFreqs * le;
         for (let freq = 0; freq < newFreqs; freq++) {
-            for (let frame = 0; frame < le; frame++) {
-                const srcIdx = i * newFreqs * frames + freq * frames + (2 + frame);
-                const dstIdx = i * newFreqs * le + freq * le + frame;
-                slicedReal[dstIdx] = newReal[srcIdx];
-                slicedImag[dstIdx] = newImag[srcIdx];
-            }
+            const srcStart = iIn + freq * frames + 2;
+            const dstStart = iOut + freq * le;
+            slicedReal.set(z.real.data.subarray(srcStart, srcStart + le), dstStart);
+            slicedImag.set(z.imag.data.subarray(srcStart, srcStart + le), dstStart);
         }
     }
     return {
@@ -288,27 +282,17 @@ export function spec(x) {
     };
 }
 export function magnitude(z) {
-    // z is complex with shape [B, C, Fr, T]
+    // z is complex with shape [B, C, Fr, T] -> [B, C*2, Fr, T]
     const [B, C, Fr, T] = z.real.shape;
-    // view_as_real adds a dimension of size 2 at the end: [B, C, Fr, T, 2]
-    // permute(0, 1, 4, 2, 3) -> [B, C, 2, Fr, T]
-    // reshape to [B, C*2, Fr, T]
+    const plane = Fr * T;
     const outShape = [B, C * 2, Fr, T];
-    const outSize = B * C * 2 * Fr * T;
-    const out = new Float32Array(outSize);
+    const out = new Float32Array(B * C * 2 * plane);
     for (let b = 0; b < B; b++) {
         for (let c = 0; c < C; c++) {
-            for (let fr = 0; fr < Fr; fr++) {
-                for (let t = 0; t < T; t++) {
-                    const srcIdx = b * C * Fr * T + c * Fr * T + fr * T + t;
-                    // Real part goes to channel c*2
-                    const dstIdxReal = b * (C * 2) * Fr * T + c * 2 * Fr * T + fr * T + t;
-                    out[dstIdxReal] = z.real.data[srcIdx];
-                    // Imag part goes to channel c*2+1
-                    const dstIdxImag = b * (C * 2) * Fr * T + (c * 2 + 1) * Fr * T + fr * T + t;
-                    out[dstIdxImag] = z.imag.data[srcIdx];
-                }
-            }
+            const srcStart = (b * C + c) * plane;
+            const dstBase = (b * C * 2 + c * 2) * plane;
+            out.set(z.real.data.subarray(srcStart, srcStart + plane), dstBase);
+            out.set(z.imag.data.subarray(srcStart, srcStart + plane), dstBase + plane);
         }
     }
     return { data: out, shape: outShape };
@@ -335,46 +319,44 @@ export function istft(z, nFft, hopLength, window, normalized = true, length = nu
             outputLength -= nFft;
         }
     }
-    // Initialize output
+    // Initialize output (single windowSum plane shared across all batches)
     const output = new Float32Array(batch * outputLength);
-    const windowSum = new Float32Array(batch * outputLength);
-    // Normalization factor
+    const windowSum = new Float32Array(outputLength);
+    const fullReal = new Float32Array(nFft);
+    const fullImag = new Float32Array(nFft);
     const norm = normalized ? Math.sqrt(nFft) : 1.0;
+    const centerOff = center ? nFft / 2 : 0;
     for (let b = 0; b < batch; b++) {
+        const bIn = b * freqs * numFrames;
+        const bOut = b * outputLength;
         for (let frame = 0; frame < numFrames; frame++) {
-            // Reconstruct full FFT spectrum (including negative frequencies)
-            const fullReal = new Float32Array(nFft);
-            const fullImag = new Float32Array(nFft);
-            // Positive frequencies (0 to Nyquist)
             for (let freq = 0; freq < freqs; freq++) {
-                const idx = b * freqs * numFrames + freq * numFrames + frame;
+                const idx = bIn + freq * numFrames + frame;
                 fullReal[freq] = z.real.data[idx];
                 fullImag[freq] = z.imag.data[idx];
             }
-            // Negative frequencies (conjugate symmetry)
             for (let freq = freqs; freq < nFft; freq++) {
                 const mirrorFreq = nFft - freq;
                 fullReal[freq] = fullReal[mirrorFreq];
                 fullImag[freq] = -fullImag[mirrorFreq];
             }
-            // Inverse FFT
-            const frameData = ifft(fullReal, fullImag);
-            // Apply window and overlap-add
-            const frameStart = frame * hopLength - (center ? nFft / 2 : 0);
-            for (let i = 0; i < nFft; i++) {
+            fftInPlace(fullReal, fullImag, true);
+            const frameStart = frame * hopLength - centerOff;
+            const iStart = Math.max(0, -frameStart);
+            const iEnd = Math.min(nFft, outputLength - frameStart);
+            for (let i = iStart; i < iEnd; i++) {
                 const outputIdx = frameStart + i;
-                if (outputIdx >= 0 && outputIdx < outputLength) {
-                    const globalIdx = b * outputLength + outputIdx;
-                    output[globalIdx] += frameData.real[i] * window[i] * norm;
-                    windowSum[globalIdx] += window[i] * window[i];
-                }
+                output[bOut + outputIdx] += fullReal[i] * window[i] * norm;
+                if (b === 0) windowSum[outputIdx] += window[i] * window[i];
             }
         }
     }
     // Normalize by window sum
-    for (let i = 0; i < output.length; i++) {
-        if (windowSum[i] > 1e-8) {
-            output[i] /= windowSum[i];
+    for (let i = 0; i < outputLength; i++) {
+        const ws = windowSum[i];
+        if (ws > 1e-8) {
+            const inv = 1 / ws;
+            for (let b = 0; b < batch; b++) output[b * outputLength + i] *= inv;
         }
     }
     return {
@@ -445,10 +427,8 @@ function padComplex(z, padFreq, padTime) {
 }
 export function ispec(z, length) {
     const hl = 1024;
-    // z = F.pad(z, (0, 0, 0, 1)) - pad frequency dimension by 1 on the right
-    let paddedZ = padComplex(z, [0, 1], [0, 0]);
-    // z = F.pad(z, (2, 2)) - pad time dimension by 2 on each side
-    paddedZ = padComplex(paddedZ, [0, 0], [2, 2]);
+    // Pad frequency by [0, 1] and time by [2, 2] in one pass
+    const paddedZ = padComplex(z, [0, 1], [2, 2]);
     // Compute parameters
     const pad = Math.floor(hl / 2) * 3;
     const le = hl * Math.ceil(length / hl) + 2 * pad;

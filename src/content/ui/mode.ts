@@ -1,10 +1,14 @@
 import { aiStatus } from '../ai';
 import { S } from '../state';
 import { analyzeKeys } from '../keys';
+import { renderCrate } from '../crate';
+import { liveMuteChanged } from '../live';
+import { stopBeat, toggleBeat } from '../sequencer';
 import { prefsSoon, renderProjects } from '../projects';
 import { $, $$ } from './panel';
 import { renderPadPage } from './knobs';
-import { renderSong } from './grid';
+import { perfKnob, releasePerfHolds } from './perform';
+import { renderMutes, renderSong } from './grid';
 import { renderStems } from './stems';
 import { syncKeysControls } from './keys';
 import { drawWave } from './wave';
@@ -25,8 +29,16 @@ export function setPro(on: boolean, quiet = false) {
     if (PRO_TABS.includes(S.tab)) setTab('sample');
     cancelLearn();
     stopStemPreview();
+    releasePerfHolds();
+    S.perfFilter = 0;
+    if (S.perf) S.perf.setFilter(0);
+    if (perfKnob) perfKnob.render();
+    S.mute = {}; S.solo = {}; liveMuteChanged(); renderMutes();
     S.bank = 'A'; S.levels.on = false; S.nr.on = false; S.rec.armed = false; S.click = false;
-    if (S.song.on) { S.song.on = false; renderSong(); }
+    if (S.song.on) {
+      S.song.on = false; renderSong();
+      if (S.playing) { stopBeat(); toggleBeat(); }
+    }
     syncPerform(); syncBeatControls(); updateTransport();
   }
   if (!quiet) toast(on ? 'PRO: every feature is showing.' : 'SIMPLE: just sample, beat and export. Press PRO for everything.');
@@ -42,7 +54,7 @@ export function setTab(t) {
   if (t === 'stems') { requestAnimationFrame(renderStems); if (S.pro) aiStatus(); }
   if (t === 'keys') { analyzeKeys(); syncKeysControls(); }
   if (t === 'pad') renderPadPage();
-  if (t === 'disk') renderProjects();
+  if (t === 'disk') { renderProjects(); renderCrate(); }
   if (t === 'midi') renderMidi();
   requestAnimationFrame(drawWave);
   prefsSoon();

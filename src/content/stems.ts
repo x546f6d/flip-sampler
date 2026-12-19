@@ -11,14 +11,15 @@ import { stopPreview } from './ui/preview';
 export async function splitStems() {
   if (S.stems.busy) return;
   if (!S.src) return toast('Sample something first.');
-  await resumeAudio();
-  const len = S.src[0].length;
-  const a = Math.floor(S.sel[0] * len), b = Math.floor(S.sel[1] * len);
-  if ((b - a) / S.sr > MAX_STEM_SECONDS) return toast(`Select ${MAX_STEM_SECONDS} s or less to split (drag a part, then CROP).`);
   stopStemPreview();
   S.stems.busy = true;
   renderStems();
   try {
+    await resumeAudio();
+    if (!S.src) { toast('Sample something first.'); return; }
+    const len = S.src[0].length;
+    const a = Math.floor(S.sel[0] * len), b = Math.floor(S.sel[1] * len);
+    if ((b - a) / S.sr > MAX_STEM_SECONDS) { toast(`Select ${MAX_STEM_SECONDS} s or less to split (drag a part, then CROP).`); return; }
     const srcName = S.name;
     const res = await STEMS.split(DSP.slice(S.src, a, b), S.sr, (p) => {
       const n = Math.round(p * 16);
@@ -35,9 +36,10 @@ export async function splitStems() {
   } catch (e) {
     console.error('[FLIP]', e);
     toast('Split failed: ' + e.message);
+  } finally {
+    S.stems.busy = false;
+    renderStems();
   }
-  S.stems.busy = false;
-  renderStems();
 }
 export function stemGain(name) {
   const st = S.stems;
@@ -50,27 +52,35 @@ export function updateStemGains() {
   if (!p) return;
   STEMS.NAMES.forEach((n) => p.gains[n].gain.setTargetAtTime(stemGain(n), S.ctx.currentTime, 0.01));
 }
+let previewStarting = false;
 export async function toggleStemPreview() {
-  await resumeAudio();
   if (S.stems.preview) return stopStemPreview();
+  if (previewStarting) return;
   if (!S.stems.bufs) return toast('Press SPLIT first.');
-  stopPreview();
-  if (S.playing) stopBeat();
-  const t = S.ctx.currentTime + 0.03;
-  const p = { nodes: [], gains: {} };
-  STEMS.NAMES.forEach((n) => {
-    const g = S.ctx.createGain();
-    g.gain.value = stemGain(n);
-    g.connect(S.mix.sampleBus);
-    const src = S.ctx.createBufferSource();
-    src.buffer = S.stems.bufs[n];
-    src.loop = true;
-    src.connect(g);
-    src.start(t);
-    p.nodes.push(src); p.gains[n] = g;
-  });
-  S.stems.preview = p;
-  renderStems(); updateNoise();
+  previewStarting = true;
+  try {
+    await resumeAudio();
+    if (S.stems.preview || !S.stems.bufs) return;
+    stopPreview();
+    if (S.playing) stopBeat();
+    const t = S.ctx.currentTime + 0.03;
+    const p = { nodes: [], gains: {} };
+    STEMS.NAMES.forEach((n) => {
+      const g = S.ctx.createGain();
+      g.gain.value = stemGain(n);
+      g.connect(S.mix.sampleBus);
+      const src = S.ctx.createBufferSource();
+      src.buffer = S.stems.bufs[n];
+      src.loop = true;
+      src.connect(g);
+      src.start(t);
+      p.nodes.push(src); p.gains[n] = g;
+    });
+    S.stems.preview = p;
+    renderStems(); updateNoise();
+  } finally {
+    previewStarting = false;
+  }
 }
 export function stopStemPreview() {
   const p = S.stems.preview;

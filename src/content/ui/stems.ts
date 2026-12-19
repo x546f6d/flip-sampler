@@ -7,6 +7,8 @@ import { $, LED, shadow } from './panel';
 // ---------------- stems strips
 const stripEls = {};
 let peakCache: { forResult: any; w: number; data: Record<string, Float32Array> } | null = null;
+const drawnWave: Record<string, string> = {};
+const drawnFor: Record<string, any> = {};
 export function renderStems() {
   const st = S.stems;
   STEMS.NAMES.forEach((n) => {
@@ -18,9 +20,15 @@ export function renderStems() {
     const vol = d.querySelector('.svol2') as HTMLInputElement;
     if (vol && shadow.activeElement !== vol) vol.value = String(st.vol[n] ?? 1);
     const cv = d.querySelector('.swave');
+    if (!cv.clientWidth || !cv.clientHeight) return;
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.round((cv.clientWidth || 200) * dpr), h = Math.round((cv.clientHeight || 22) * dpr);
-    if (cv.width !== w) { cv.width = w; cv.height = h; }
+    const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+    const resized = cv.width !== w || cv.height !== h;
+    if (resized) { cv.width = w; cv.height = h; }
+    const sig = `${w}|${h}|${!!st.result}`;
+    if (!resized && drawnWave[n] === sig && drawnFor[n] === st.result) return;
+    drawnWave[n] = sig;
+    drawnFor[n] = st.result;
     const g = cv.getContext('2d');
     g.clearRect(0, 0, w, h);
     g.fillStyle = '#1e2b0b';

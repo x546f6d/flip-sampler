@@ -46,7 +46,14 @@ function snapF(f) {
   // no crossing nearby (deep bass): use the quietest point instead
   return (best >= 0 ? best : quiet) / len;
 }
-export const snapMarkers = (arr) => arr.map((m) => clamp(toSel(snapF(selF(m))), 0.001, 0.999)).sort((a, b) => a - b);
+export const snapMarkers = (arr: number[]) => {
+  const sorted = arr.map((m) => clamp(toSel(snapF(selF(m))), 0.001, 0.999)).sort((a, b) => a - b);
+  const out: number[] = [];
+  for (const m of sorted) {
+    if (!out.length || m - out[out.length - 1] >= 0.002) out.push(m);
+  }
+  return out;
+};
 export function setWaveView(a, b) {
   const len = S.src ? S.src[0].length : 1;
   const w = clamp(b - a, Math.min(1, Math.max(200 / len, 0.0005)), 1);
@@ -62,9 +69,11 @@ export function drawWave() {
   drawOverview();
   if (!S.src) return;
   const len = S.src[0].length;
-  const key = `${S.wview[0]}:${S.wview[1]}:${w}`;
+  const px = Math.max(2, Math.round(dpr * 2)); // chunky LCD pixels
+  const cols = Math.ceil(w / px);
+  const key = `${S.wview[0]}:${S.wview[1]}:${cols}`;
   if (!S.peaks || S.peaksFor !== S.src || S.peaksKey !== key) {
-    S.peaks = DSP.peaks(S.src, w, S.wview[0] * len, S.wview[1] * len);
+    S.peaks = DSP.peaks(S.src, cols, S.wview[0] * len, S.wview[1] * len);
     S.peaksFor = S.src; S.peaksKey = key;
   }
   if (!S.peakMax || S.peakMaxFor !== S.src) {
@@ -78,10 +87,10 @@ export function drawWave() {
   g2.fillRect(x0, 0, x1 - x0, h);
   const mid = h / 2;
   const sc = (h * 0.44) / S.peakMax;
-  const px = Math.max(2, Math.round(dpr * 2)); // chunky LCD pixels
-  for (let x = 0; x < w; x += px) {
+  for (let c = 0; c < cols; c++) {
+    const x = c * px;
     g2.fillStyle = x >= x0 && x <= x1 ? INK : 'rgba(30,43,11,0.35)';
-    const a = S.peaks[x * 2] * sc, b = S.peaks[x * 2 + 1] * sc;
+    const a = S.peaks[c * 2] * sc, b = S.peaks[c * 2 + 1] * sc;
     g2.fillRect(x, mid - b, px - 1, Math.max(1, b - a));
   }
   g2.font = `bold ${9 * dpr}px ui-monospace, Menlo, monospace`;
@@ -103,12 +112,14 @@ export function drawWave() {
     const el = S.ctx.currentTime - ph.t0;
     if (el >= 0) {
       const span = ph.to - ph.from;
-      let f = (el * (ph.rate || 1)) / ph.buf.duration;
-      f = ph.loop ? f % span : Math.min(f, span);
-      let pf = ph.from + f; // position inside the buffer being played
-      if (ph.rev) pf = 1 - pf; // reversed pad buffer mirrors the processed sample
-      if (S.reverse) pf = 1 - pf; // processed sample mirrors the selection
-      g2.fillRect(fToX(selF(pf), w) - dpr, 0, 2.5 * dpr, h);
+      if (span > 0) {
+        let f = (el * (ph.rate || 1)) / ph.buf.duration;
+        f = ph.loop ? f % span : Math.min(f, span);
+        let pf = ph.from + f; // position inside the buffer being played
+        if (ph.rev) pf = 1 - pf; // reversed pad buffer mirrors the processed sample
+        if (S.reverse) pf = 1 - pf; // processed sample mirrors the selection
+        g2.fillRect(fToX(selF(pf), w) - dpr, 0, 2.5 * dpr, h);
+      }
     }
   }
   if (vw() < 0.999) {
@@ -116,15 +127,26 @@ export function drawWave() {
     g2.fillText(`ZOOM ×${(1 / vw()).toFixed(vw() > 0.1 ? 1 : 0)}`, w - 70 * dpr, h - 3 * dpr);
   }
 }
+let ovMax = 0.001;
+let ovSig = '';
 function drawOverview() {
   const { w, h } = sizeCv(ovc, 12);
+  if (!S.src) {
+    if (ovSig !== 'empty') { g3.clearRect(0, 0, w, h); ovSig = 'empty'; }
+    return;
+  }
+  const sig = `${S.srcVer}|${w}|${h}|${S.sel[0]}|${S.sel[1]}|${S.wview[0]}|${S.wview[1]}`;
+  if (sig === ovSig && S.ovFor === S.src && S.ovPeaks && S.ovPeaks.length === w * 2) return;
+  ovSig = sig;
   g3.clearRect(0, 0, w, h);
-  if (!S.src) return;
-  if (!S.ovPeaks || S.ovFor !== S.src || S.ovPeaks.length !== w * 2) { S.ovPeaks = DSP.peaks(S.src, w); S.ovFor = S.src; }
-  let m = 0.001;
-  for (let i = 0; i < S.ovPeaks.length; i++) m = Math.max(m, Math.abs(S.ovPeaks[i]));
+  if (!S.ovPeaks || S.ovFor !== S.src || S.ovPeaks.length !== w * 2) {
+    S.ovPeaks = DSP.peaks(S.src, w);
+    S.ovFor = S.src;
+    ovMax = 0.001;
+    for (let i = 0; i < S.ovPeaks.length; i++) ovMax = Math.max(ovMax, Math.abs(S.ovPeaks[i]));
+  }
   g3.fillStyle = 'rgba(30,43,11,0.4)';
-  for (let x = 0; x < w; x++) { const a = S.ovPeaks[x * 2] / m, b = S.ovPeaks[x * 2 + 1] / m; g3.fillRect(x, h / 2 - (b * h) / 2, 1, Math.max(1, ((b - a) * h) / 2)); }
+  for (let x = 0; x < w; x++) { const a = S.ovPeaks[x * 2] / ovMax, b = S.ovPeaks[x * 2 + 1] / ovMax; g3.fillRect(x, h / 2 - (b * h) / 2, 1, Math.max(1, ((b - a) * h) / 2)); }
   g3.fillStyle = 'rgba(30,43,11,0.25)';
   g3.fillRect(S.sel[0] * w, 0, (S.sel[1] - S.sel[0]) * w, h);
   g3.strokeStyle = INK;
@@ -176,11 +198,11 @@ export function initUiWave() {
     const px = e.clientX - r.left;
     const fx = xToF(px, r.width);
     const x0 = fToX(S.sel[0], r.width), x1 = fToX(S.sel[1], r.width);
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* synthetic */ }
     const markerHit = S.markers.findIndex((m) => Math.abs(fToX(selF(m), r.width) - px) < 6);
-    if (Math.abs(px - x0) < 7) drag = { kind: 'start' };
-    else if (Math.abs(px - x1) < 7) drag = { kind: 'end' };
-    else if (markerHit >= 0) drag = { kind: 'marker', i: markerHit, abs: S.markers.map(selF) };
+    if (Math.abs(px - x0) < 7) drag = { kind: 'start', abs: S.markers.map(selF) };
+    else if (Math.abs(px - x1) < 7) drag = { kind: 'end', abs: S.markers.map(selF) };
+    else if (markerHit >= 0) drag = { kind: 'marker', i: markerHit };
     else drag = { kind: 'new', anchor: snapF(fx), startPx: px };
   });
   canvas.addEventListener('pointermove', (e) => {
@@ -197,17 +219,16 @@ export function initUiWave() {
     const minF = (0.02 * S.sr) / S.src[0].length;
     if (drag.kind === 'start' || drag.kind === 'end') {
       // moving an edge keeps chop markers where they are in the audio
-      const abs = S.markers.map(selF);
+      const prevLen = S.markers.length;
       if (drag.kind === 'start') S.sel[0] = clamp(snapF(fx), 0, S.sel[1] - minF);
       else S.sel[1] = clamp(snapF(fx), S.sel[0] + minF, 1);
-      S.markers = abs.filter((f) => f > S.sel[0] + 0.0005 && f < S.sel[1] - 0.0005).map(toSel);
-      renderPads();
+      S.markers = drag.abs.filter((f) => f > S.sel[0] + 0.0005 && f < S.sel[1] - 0.0005).map(toSel);
+      if (S.markers.length !== prevLen) renderPads();
     } else if (drag.kind === 'marker') {
       const f = toSel(snapF(fx));
       const lo = drag.i > 0 ? S.markers[drag.i - 1] + 0.002 : 0.002;
       const hi = drag.i < S.markers.length - 1 ? S.markers[drag.i + 1] - 0.002 : 0.998;
-      S.markers[drag.i] = clamp(f, lo, hi);
-      renderPads();
+      if (lo <= hi) S.markers[drag.i] = clamp(f, lo, hi);
     } else if (drag.kind === 'new' && Math.abs(px - drag.startPx) > 3) {
       drag.moved = true;
       const f = snapF(fx);
@@ -219,16 +240,19 @@ export function initUiWave() {
   });
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('lostpointercapture', endDrag);
   canvas.addEventListener('dblclick', (e) => {
     if (!S.src) return;
     const r = canvas.getBoundingClientRect();
     const fx = snapF(xToF(e.clientX - r.left, r.width));
     if (fx <= S.sel[0] || fx >= S.sel[1]) return;
+    const m = toSel(fx);
+    if (m <= 0.001 || m >= 0.999 || S.markers.some((x) => Math.abs(x - m) < 0.002)) return;
     if (S.markers.length >= NPADS - 1) return toast('16 pads max. Right-click a chop to remove it.');
     snapshot();
-    S.markers.push(toSel(fx));
+    S.markers.push(m);
     S.markers.sort((a, b) => a - b);
-    renderPads(); drawWave(); updateInfo(); renderPadPage(); changed();
+    drawWave(); updateInfo(); renderPadPage(); changed();
   });
   canvas.addEventListener('contextmenu', (e) => {
     if (!S.src) return;
@@ -239,7 +263,7 @@ export function initUiWave() {
       e.preventDefault();
       snapshot();
       S.markers.splice(i, 1);
-      renderPads(); drawWave(); updateInfo(); renderPadPage(); changed();
+      drawWave(); updateInfo(); renderPadPage(); changed();
     }
   });
 }

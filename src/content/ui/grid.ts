@@ -54,7 +54,7 @@ export function renderGrid() {
   $('.pages').hidden = pat.bars < 2;
   renderLane();
 }
-export function renderGridLabels() { labelEls.forEach((l, i) => (l.textContent = (S.labels[i] || '').toUpperCase())); }
+export function renderGridLabels() { labelEls.forEach((l, i) => (l.textContent = (S.labels[i] || '').toUpperCase())); renderLane(); }
 export function renderPatButtons() {
   $$('.patb').forEach((b) => {
     b.classList.toggle('sel', b.dataset.pat === S.cur);
@@ -69,10 +69,12 @@ export function renderSong() {
   $('.t-song').classList.toggle('on', S.song.on);
 }
 let lastHi = -1;
+let lastPlayPage = -1;
 export function showPosition(L, gpos) {
   if (lastHi >= 0) colCells[lastHi].forEach((c) => c.classList.remove('now'));
   lastHi = -1;
   if (!L) {
+    lastPlayPage = -1;
     $('.t-pos').textContent = `${S.cur} 1.1`;
     $('.lcd-pos').textContent = songOn() ? 'SONG' : `PAT ${S.cur}`;
     $$('.song-strip span').forEach((sp) => sp.classList.remove('now'));
@@ -81,7 +83,8 @@ export function showPosition(L, gpos) {
   }
   const page = Math.floor(L.local / 16);
   if (L.letter === S.cur) {
-    if (page !== S.gridPage && curPat().bars > 1) { S.gridPage = page; renderGrid(); }
+    if (page !== S.gridPage && page !== lastPlayPage && curPat().bars > 1) { S.gridPage = page; renderGrid(); }
+    lastPlayPage = page;
     if (page === S.gridPage) { lastHi = L.local % 16; colCells[lastHi].forEach((c) => c.classList.add('now')); }
   }
   const posTxt = `${L.letter} ${page + 1}.${Math.floor((L.local % 16) / 4) + 1}`;

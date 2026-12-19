@@ -3,11 +3,11 @@ import { KEYROWS } from '../config';
 import { S } from '../state';
 import { resumeAudio } from '../engine';
 import { stopBeat, toggleBeat } from '../sequencer';
-import { padDown, padUp } from '../live';
+import { padDown, padUp, isKeyActive, releaseAllPads } from '../live';
 import { stopStemPreview } from '../stems';
 import { host } from './panel';
+import { releasePerfHolds } from './perform';
 import { playSelection, stopPreview } from './preview';
-import { panel } from './window';
 
 const padForCode = (code) => {
   const m = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(code || '');
@@ -25,16 +25,16 @@ const isTyping = (e) => {
 export function initUiKeyboard() {
 
   // ---------------- keyboard (only while the panel is what you're using)
-  host.addEventListener('pointerdown', () => { S.active = true; panel.classList.add('active'); resumeAudio(); }, true);
+  host.addEventListener('pointerdown', () => { S.active = true; resumeAudio(); }, true);
   document.addEventListener('pointerdown', (e) => {
-    if (!e.composedPath().includes(host)) { S.active = false; panel.classList.remove('active'); }
+    if (!e.composedPath().includes(host)) S.active = false;
   }, true);
   document.addEventListener('focusin', (e) => {
-    if (!e.composedPath().includes(host)) { S.active = false; panel.classList.remove('active'); }
+    S.active = e.composedPath().includes(host);
   }, true);
   window.addEventListener('keyup', (e) => {
     const pi = padForCode(e.code);
-    if (pi >= 0 && S.held.has('k' + e.code)) { padUp('k' + e.code); e.stopImmediatePropagation(); return; }
+    if (pi >= 0 && isKeyActive('k' + e.code)) { padUp('k' + e.code); e.stopImmediatePropagation(); return; }
     if (!e.composedPath().includes(host) && S.active && S.view === 'open' && !isTyping(e) && (pi >= 0 || e.code === 'Space')) e.stopImmediatePropagation();
   }, true);
   window.addEventListener('keypress', (e) => { if (!e.composedPath().includes(host) && S.active && S.view === 'open' && !isTyping(e)) e.stopImmediatePropagation(); }, true);
@@ -57,5 +57,5 @@ export function initUiKeyboard() {
   }, true);
   // keys typed inside the panel (knobs, fields) reach their controls, then stop at the panel
   ['keydown', 'keyup', 'keypress'].forEach((t) => host.addEventListener(t, (e) => e.stopPropagation()));
-  window.addEventListener('blur', () => [...S.held.keys()].forEach(padUp));
+  window.addEventListener('blur', () => { releaseAllPads(); releasePerfHolds(); });
 }

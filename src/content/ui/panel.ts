@@ -44,7 +44,7 @@ export function initUiPanel() {
     </header>
     <div class="bezel">
       <div class="lcd">
-        <div class="lcd-top"><span class="lcd-mode">SAMPLE</span><span class="lcd-key">KEY --</span><span class="lcd-pos">PAT A</span><span class="lcd-bpm">090.0 BPM</span><span class="lcd-rec"></span><span class="lcd-save" title="Not saved in this browser yet"></span></div>
+        <div class="lcd-top"><span class="lcd-mode">SAMPLE</span><span class="lcd-key">KEY --</span><span class="lcd-pos">PAT A</span><span class="lcd-bpm">090.0 BPM</span><span class="lcd-rec"></span><span class="lcd-save"></span></div>
         <div class="lcd-screen">
           <canvas class="wave" role="img" aria-label="Waveform. Drag to select, double-click to add a chop, right-click a chop to remove it."></canvas>
           <div class="lcd-empty">PLAY A VIDEO &gt; PRESS CAPTURE<br>OR GRAB THE LAST 15 SEC</div>

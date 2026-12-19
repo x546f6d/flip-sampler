@@ -325,14 +325,17 @@ async function renderSound(ctx, type, params, gain, lofiCfg) {
   return trimTail(buf, ctx);
 }
 
-const cache = {};
+const cache: Record<string, Promise<AudioBuffer[]>> = {};
 async function loadKit(ctx, id) {
   const key = `${id}:${ctx.sampleRate}`;
-  if (cache[key]) return cache[key];
-  const k = KITS[id];
-  const buffers = await Promise.all(k.sounds.map(([t, p, g]) => renderSound(ctx, t, p, g, k.lofi)));
-  cache[key] = buffers;
-  return buffers;
+  if (!cache[key]) {
+    const k = KITS[id];
+    cache[key] = Promise.all(k.sounds.map(([t, p, g]) => renderSound(ctx, t, p, g, k.lofi))).catch((e) => {
+      delete cache[key];
+      throw e;
+    });
+  }
+  return (await cache[key]).slice();
 }
 
 function parseGroove(g) {
@@ -347,10 +350,10 @@ function parseGroove(g) {
 // Guess which row a file belongs to from its name
 function rowForName(name) {
   const n = name.toLowerCase();
-  if (/(kick|kik|bd|bass ?drum|808)/.test(n)) return 'kick';
-  if (/(open|oh|ohh)/.test(n)) return 'open';
-  if (/(hat|hh|chh|closed)/.test(n)) return 'hat';
-  if (/(snare|snr|sd)/.test(n)) return 'snare';
+  if (/(kick|kik|(?<![a-z])bd(?![a-z])|bass ?drum|808)/.test(n)) return 'kick';
+  if (/(open|(?<![a-z])oh{1,2}(?![a-z]))/.test(n)) return 'open';
+  if (/(hat|(?<![a-z])(hh|chh)(?![a-z])|closed)/.test(n)) return 'hat';
+  if (/(snare|snr|(?<![a-z])sd(?![a-z]))/.test(n)) return 'snare';
   if (/(clap|clp|rim|snap|stick)/.test(n)) return 'perc1';
   if (/(shak|perc|tamb|conga|bongo|cowbell|tom)/.test(n)) return 'perc2';
   return null;

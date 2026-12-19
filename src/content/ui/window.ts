@@ -2,8 +2,11 @@ import { clamp } from '../config';
 import { S } from '../state';
 import { initAudio, resumeAudio } from '../engine';
 import { connectMidi } from '../midi';
+import { releaseAllPads } from '../live';
 import { prefsSoon, restoreSession } from '../projects';
 import { $ } from './panel';
+import { releasePerfHolds } from './perform';
+import { renderStems } from './stems';
 import { drawWave } from './wave';
 import { on } from './wire';
 import { animate } from './preview';
@@ -15,9 +18,14 @@ export function setView(v) {
   panel.hidden = v !== 'open';
   pill.hidden = v !== 'pill';
   if (v === 'open') {
+    S.active = true;
     initAudio(); placePanel(); requestAnimationFrame(drawWave); restoreSession();
+    if (S.tab === 'stems') requestAnimationFrame(renderStems);
     if (S.midi.auto && !S.midi.direct && !S.midi.blocked) connectMidi(true);
     if (S.playing || S.preview) animate();
+  } else {
+    releasePerfHolds();
+    releaseAllPads();
   }
   prefsSoon();
 }

@@ -48,6 +48,8 @@ export function recordHit(h: Hit, gposF: number, lenSteps?: number): SeqEvent {
 }
 // pads pressed while the audio engine is waking up; a release in that time must not be lost
 const waking = new Set();
+export const isKeyActive = (key: string) => S.held.has(key) || waking.has(key);
+export const releaseAllPads = () => { [...S.held.keys()].forEach(padUp); waking.clear(); };
 export async function padDown(i, vel, key, solo = false) {
   if (!S.ctx) initAudio();
   let letGo = false;
@@ -87,17 +89,17 @@ export function padUp(key) {
   if (!h) { waking.delete(key); return; }
   S.held.delete(key);
   padEls[h.pad].classList.remove('down');
-  if (h.perf) { performUp(h); return; }
+  if (h.perf) { performUp(h); if (![...S.held.values()].some((o) => !o.perf)) stopFreeRun(); return; }
   if (h.voice && h.voice.release) h.voice.release(S.ctx.currentTime);
   if (S.playhead && S.playhead.loop && !S.preview && ![...S.held.values()].some((o) => !o.perf && o.k === 'chop' && effParams(o.i, o.lvl).mode === 'loop')) {
     S.playhead = null;
     drawWave();
   }
-  if (h.ev && h.k === 'chop' && effParams(h.i, h.lvl).mode !== 'oneshot') {
+  if (S.playing && h.ev && h.k === 'chop' && effParams(h.i, h.lvl).mode !== 'oneshot') {
     h.ev.len = +Math.max(0.25, posNow() - h.ev.recAt).toFixed(3);
     changed();
   }
-  if (!S.held.size) stopFreeRun();
+  if (![...S.held.values()].some((o) => !o.perf)) stopFreeRun();
   updateNoise();
 }
 // ---- performance: track mutes, tape stop, stutter (pad bank C + PERFORM strip)
@@ -138,7 +140,7 @@ export function perfAction(what, down) {
       if (S.playing) { const sd = stepDur(); const next = Math.ceil(posNow() - 1e-6); t0 = Math.max(t0, S.anchor.time + (next - S.anchor.pos) * sd); }
       S.perf.stutter(t0, (60 / S.bpm) * PERF.STUTTERS[k][1]);
       S.stutKey = what;
-    } else if (S.stutKey === what || ![0, 1, 2, 3].some((j) => heldPerf('s' + j))) S.perf.stutterRelease(now);
+    } else if ((S.stutKey === what && !heldPerf(what)) || ![0, 1, 2, 3].some((j) => heldPerf('s' + j))) { S.perf.stutterRelease(now); S.stutKey = null; }
   }
   renderPerfButtons();
 }

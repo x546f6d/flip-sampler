@@ -6,6 +6,7 @@ import { LANE_DEF, stopBeat } from './sequencer';
 import { applyGroove } from './kit';
 import { indexKeys } from './keys';
 import { stopStemPreview } from './stems';
+import { stopCratePreview } from './crate';
 import { download, wavBytes } from './export';
 import { $, escapeHtml } from './ui/panel';
 import { renderPads } from './ui/pads';
@@ -61,7 +62,7 @@ export function applyState(st) {
         ROWS.forEach((r) => { if (src.rows && src.rows[r]) pat.rows[r] = src.rows[r].concat(new Array(MAXSTEPS).fill(0)).slice(0, MAXSTEPS); });
         if (src.chops) pat.chops = src.chops.concat(new Array(MAXSTEPS).fill(0)).slice(0, MAXSTEPS);
         pat.events = (src.events || []).map((e) => ({ ...e, recAt: undefined }));
-        pat.swing = src.swing || {};
+        pat.swing = clone(src.swing || {});
         // step lanes, lengthened if the project was saved when patterns were shorter
         pat.lanes = {};
         Object.entries(src.lanes || {}).forEach(([r, l]: [string, any]) => {
@@ -73,36 +74,49 @@ export function applyState(st) {
     });
   }
   if (st.song) S.song = clone(st.song);
-  if (st.padParams) S.padParams = st.padParams.map((p) => ({ ...PAD_DEF, ...p }));
+  if (st.padParams) {
+    S.padParams = Array.from({ length: NPADS }, (_, i) => ({ ...PAD_DEF, ...(st.padParams[i] || {}) }));
+  }
   if (st.fx) S.fx = Object.fromEntries(Object.entries(clone(FX.DEFAULTS)).map(([k, v]: [string, any]) => [k, { ...v, ...(st.fx[k] || {}) }]));
   if (st.levels) S.levels = { ...S.levels, ...st.levels };
   if (st.nr) S.nr = { ...S.nr, ...st.nr };
   if (st.rec) S.rec.q = st.rec.q ?? S.rec.q;
   if (st.keys) {
     const k = st.keys;
-    Object.assign(S.keys, { style: k.style, source: k.source, bars: k.bars, keyOverride: k.keyOverride || 'auto', layers: k.layers, sounds: k.sounds, tune: k.tune || 0, savedKey: k.savedKey });
+    Object.assign(S.keys, {
+      style: k.style, source: k.source, bars: k.bars, keyOverride: k.keyOverride || 'auto',
+      layers: clone(k.layers), sounds: clone(k.sounds), tune: k.tune || 0, savedKey: k.savedKey ? clone(k.savedKey) : null,
+    });
     S.keys.result = k.result ? indexKeys(clone(k.result)) : null;
     S.keys.analysis = null; S.keys.analysisFor = null;
   }
-  if (st.kitId && st.kitId !== 'custom') { S.kitId = st.kitId; S.labels = DR.KITS[st.kitId].labels.slice(); }
-  else if (st.kitId === 'custom') { S.kitId = 'custom'; S.labels = st.labels || S.labels; }
+  if (st.kitId && st.kitId !== 'custom') {
+    const kid = DR.KITS[st.kitId] ? st.kitId : 'boombap';
+    S.kitId = kid; S.labels = DR.KITS[kid].labels.slice();
+  } else if (st.kitId === 'custom') { S.kitId = 'custom'; S.labels = Array.isArray(st.labels) ? st.labels.slice() : S.labels.slice(); }
   S.gridPage = 0;
 }
 async function applyAudio(a) {
   initAudio();
-  if (!a) return;
+  const audio = a || { src: null, kit: null };
   const conv = (arrs, sr) => { let ch = arrs.map(DSP.fromInt16); if (sr && sr !== S.sr) ch = DSP.resample(ch, sr / S.sr); return ch; };
-  if (a.kit && a.kit.length) {
-    S.kitBuffers = a.kit.map((k) => DSP.makeBuffer(S.ctx, conv(k.ch, k.sr), S.sr));
+  if (audio.kit && audio.kit.length) {
+    const fallback = await DR.loadKit(S.ctx, 'boombap');
+    S.kitBuffers = ROWS.map((_, i) => (audio.kit[i] ? DSP.makeBuffer(S.ctx, conv(audio.kit[i].ch, audio.kit[i].sr), S.sr) : fallback[i]));
     S.kitId = 'custom';
     S.kitVer++;
-  } else if (S.kitId !== 'custom') {
+  } else if (S.kitId === 'custom') {
+    S.kitId = 'boombap';
+    S.labels = DR.KITS.boombap.labels.slice();
+    S.kitBuffers = await DR.loadKit(S.ctx, 'boombap');
+    S.kitVer++;
+  } else {
     S.kitBuffers = await DR.loadKit(S.ctx, S.kitId);
   }
-  if (a.src) {
+  if (audio.src) {
     const keep = { sel: S.sel.slice(), markers: S.markers.slice() };
-    S.src = null;
-    loadSample(conv(a.src, a.sr), S.name || 'Sample', { recent: true, undoable: false, quiet: true, keepSel: keep });
+    S.src = null; S.procBuf = null; S.procRev = null;
+    loadSample(conv(audio.src, audio.sr), S.name || 'Sample', { recent: true, undoable: false, quiet: true, keepSel: keep });
   } else {
     S.src = null; S.procBuf = null; S.procRev = null; S.peaks = null;
     $('.lcd-empty').hidden = false;
@@ -119,8 +133,17 @@ export function renderAll() {
 }
 let autoTimer = 0;
 let saving = 0;
+let saveAgain = false;
+let restoringSession = false;
+let sessionGen = 0;
 // the LCD shows SAVING while a change isn't in the browser's storage yet (closing the tab then would lose it)
-function showSave() { const el = $('.lcd-save'); if (el) el.textContent = autoTimer || saving ? 'SAVING' : ''; }
+function showSave() {
+  const el = $('.lcd-save');
+  if (!el) return;
+  const dirty = !!(autoTimer || saving);
+  el.textContent = dirty ? 'SAVING' : '';
+  el.title = dirty ? 'Not saved in this browser yet' : '';
+}
 export function changed() {
   S.editVer++;
   noteChange();
@@ -139,6 +162,7 @@ export function flushAutosave() {
 }
 async function autosave() {
   if (!S.audioLoaded) { showSave(); return; } // never overwrite a session we haven't restored yet
+  if (saving > 0) { saveAgain = true; return; }
   saving++; showSave();
   try {
     const sv = S.srcVer, kv = S.kitVer;
@@ -146,17 +170,26 @@ async function autosave() {
     await DISK.save(DISK.AUTOSAVE, { name: S.projName, saved: Date.now(), bpm: S.bpm, state: snapshotState() }, needAudio ? snapshotAudio() : undefined);
     if (needAudio) { S.savedAudioVer = sv; S.savedKitVer = kv; }
   } catch (e) { console.warn('[FLIP] autosave failed', e); }
-  saving--; showSave();
+  finally {
+    saving--;
+    if (saveAgain) { saveAgain = false; autosave(); }
+    else showSave();
+  }
 }
 export async function restoreSession() {
-  if (S.audioLoaded) return;
-  S.audioLoaded = true;
+  if (S.audioLoaded || restoringSession) return;
+  restoringSession = true;
+  const gen = sessionGen;
   try {
     const a = await DISK.loadAudio(DISK.AUTOSAVE);
-    if (a && (a.src || a.kit)) { await applyAudio(a); renderAll(); if (a.src) toast('Last session restored.'); }
+    if (gen !== sessionGen) return;
+    if (a && (a.src || a.kit)) { await applyAudio(a); if (gen !== sessionGen) return; renderAll(); if (a.src) toast('Last session restored.'); }
+    clearTimeout(autoTimer); autoTimer = 0; showSave();
     resetHistory();
     S.savedAudioVer = S.srcVer; S.savedKitVer = S.kitVer;
+    S.audioLoaded = true;
   } catch (e) { console.warn('[FLIP] restore failed', e); }
+  finally { restoringSession = false; }
 }
 export async function saveProject() {
   const name = ($('.proj-name').value || 'UNTITLED').trim().slice(0, 40) || 'UNTITLED';
@@ -172,8 +205,9 @@ async function loadProject(key) {
     const m = await DISK.loadMeta(key);
     const a = await DISK.loadAudio(key);
     if (!m) return toast('Project not found.');
+    sessionGen++; S.audioLoaded = true;
     if (S.playing) stopBeat();
-    stopPreview(); stopStemPreview();
+    stopPreview(); stopStemPreview(); stopCratePreview();
     S.wview = [0, 1];
     const wasCustom = S.kitId === 'custom';
     applyState(m.state);
@@ -185,8 +219,9 @@ async function loadProject(key) {
   } catch (e) { toast('Load failed: ' + e.message); }
 }
 export async function newProject() {
+  sessionGen++; S.audioLoaded = true;
   if (S.playing) stopBeat();
-  stopPreview(); stopStemPreview();
+  stopPreview(); stopStemPreview(); stopCratePreview();
   S.wview = [0, 1];
   const wasCustom = S.kitId === 'custom';
   applyState({
@@ -218,24 +253,32 @@ export async function importProjectFile(file) {
     if (!z['project.json']) return toast('That isn’t a FLIP project file.');
     const m = JSON.parse(new TextDecoder().decode(z['project.json']));
     const dec = async (bytes) => DSP.getChannels(await S.ctx.decodeAudioData(bytes.slice().buffer));
+    // Decode all audio before mutating state so a corrupt WAV never leaves S half-replaced
+    const kitFiles = Object.keys(z).filter((n) => /^kit_\d+\.wav$/.test(n)).sort();
+    const decodedKit: Record<number, AudioBuffer> = {};
+    for (const n of kitFiles) decodedKit[+n.match(/\d+/)[0]] = DSP.makeBuffer(S.ctx, await dec(z[n]), S.sr);
+    const decodedSample = z['sample.wav'] ? await dec(z['sample.wav']) : null;
+    sessionGen++; S.audioLoaded = true;
     if (S.playing) stopBeat();
-    stopPreview(); stopStemPreview();
+    stopPreview(); stopStemPreview(); stopCratePreview();
     S.wview = [0, 1];
     const wasCustom = S.kitId === 'custom';
     applyState(m.state);
-    const kitFiles = Object.keys(z).filter((n) => /^kit_\d+\.wav$/.test(n)).sort();
     if (kitFiles.length) {
-      S.kitBuffers = [];
-      for (const n of kitFiles) S.kitBuffers[+n.match(/\d+/)[0]] = DSP.makeBuffer(S.ctx, await dec(z[n]), S.sr);
+      const fallback = await DR.loadKit(S.ctx, 'boombap');
+      S.kitBuffers = ROWS.map((_, i) => decodedKit[i] || fallback[i]);
       S.kitId = 'custom';
       S.kitVer++;
     } else {
-      S.kitBuffers = await DR.loadKit(S.ctx, S.kitId === 'custom' ? 'boombap' : S.kitId);
+      const kid = S.kitId === 'custom' ? 'boombap' : S.kitId;
+      S.kitId = kid;
+      S.kitBuffers = await DR.loadKit(S.ctx, kid);
       if (wasCustom) S.kitVer++;
     }
-    if (z['sample.wav']) {
+    if (decodedSample) {
       const keep = { sel: S.sel.slice(), markers: S.markers.slice() };
-      loadSample(await dec(z['sample.wav']), S.name || 'Sample', { undoable: false, quiet: true, keepSel: keep });
+      S.src = null; S.procBuf = null; S.procRev = null;
+      loadSample(decodedSample, S.name || 'Sample', { undoable: false, quiet: true, keepSel: keep });
     } else {
       S.src = null; S.procBuf = null; S.procRev = null; S.peaks = null; S.srcVer++;
       $('.lcd-empty').hidden = false;
@@ -244,10 +287,13 @@ export async function importProjectFile(file) {
     toast(`Imported “${m.name}”. Press SAVE to keep it in this browser.`);
   } catch (e) { toast('Import failed: ' + e.message); }
 }
+let projRenderSeq = 0;
 export async function renderProjects() {
+  const seq = ++projRenderSeq;
   const el = $('.projlist');
   let list = [];
-  try { list = await DISK.list(); } catch (e) { el.innerHTML = '<div class="empty">STORAGE NOT AVAILABLE</div>'; return; }
+  try { list = await DISK.list(); } catch (e) { if (seq === projRenderSeq) el.innerHTML = '<div class="empty">STORAGE NOT AVAILABLE</div>'; return; }
+  if (seq !== projRenderSeq) return;
   if (!list.length) { el.innerHTML = '<div class="empty">NO PROJECTS YET</div>'; return; }
   el.innerHTML = '';
   list.forEach((p) => {

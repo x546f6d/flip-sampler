@@ -3,6 +3,7 @@ import { ROWS, attackSec, cutoffHz, decaySec, fadeSec, lfoHz, releaseSec } from 
 import { S } from './state';
 import { revBuf } from './process';
 import { stepDur } from './sequencer';
+import { animate } from './ui/preview';
 
 // ================================================================ voices
 export function playBuf(ctx, buf, dest, when, gain = 1, offset = 0, dur?: number) {
@@ -64,24 +65,36 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.playbackRate.value = rate;
-  const filt = ctx.createBiquadFilter();
-  filt.type = 'lowpass';
-  filt.frequency.value = cutoffHz(P.cutoff);
-  filt.Q.value = 0.7 + Math.pow(P.reso / 100, 1.5) * 18;
-  if (P.fenv) { filt.detune.setValueAtTime(P.fenv * 48, when); filt.detune.setTargetAtTime(0, when + atk + 0.005, 0.12); }
-  let lfo = null;
-  if (P.lfoAmt > 0) {
-    lfo = ctx.createOscillator();
-    lfo.frequency.value = lfoHz(P.lfoRate);
-    const lg = ctx.createGain();
-    lg.gain.value = P.lfoAmt * 24;
-    lfo.connect(lg); lg.connect(filt.detune);
-    lfo.start(when);
+  const needFilt = P.cutoff < 100 || P.reso > 0 || P.fenv !== 0 || P.lfoAmt > 0;
+  let filt: BiquadFilterNode | null = null;
+  let lfo: OscillatorNode | null = null;
+  if (needFilt) {
+    filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.value = cutoffHz(P.cutoff);
+    filt.Q.value = 0.7 + Math.pow(P.reso / 100, 1.5) * 18;
+    if (P.fenv) { filt.detune.setValueAtTime(P.fenv * 48, when); filt.detune.setTargetAtTime(0, when + atk + 0.005, 0.12); }
+    if (P.lfoAmt > 0) {
+      lfo = ctx.createOscillator();
+      lfo.frequency.value = lfoHz(P.lfoRate);
+      const lg = ctx.createGain();
+      lg.gain.value = P.lfoAmt * 24;
+      lfo.connect(lg); lg.connect(filt.detune);
+      lfo.start(when);
+    }
   }
   const amp = ctx.createGain();
-  const pan = ctx.createStereoPanner();
-  pan.pan.value = P.pan / 100;
-  src.connect(filt); filt.connect(amp); amp.connect(pan); pan.connect(tgt.sampleBus);
+  amp.gain.value = 0;
+  let node: AudioNode = src;
+  if (filt) { node.connect(filt); node = filt; }
+  node.connect(amp);
+  if (P.pan !== 0) {
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = P.pan / 100;
+    amp.connect(pan); pan.connect(tgt.sampleBus);
+  } else {
+    amp.connect(tgt.sampleBus);
+  }
   const dur = P.mode === 'loop'
     ? (o.len != null ? o.len : o.live ? null : stepDur() * 4)
     : (P.mode === 'gate' ? (o.len != null ? Math.min(o.len, natural) : o.live ? null : natural) : natural);
@@ -100,21 +113,30 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
   const voice: Voice = {
     done: false,
     release(t) {
-      if (voice.done) return;
+      if (P.mode === 'oneshot' || voice.done) return;
       voice.done = true;
-      try { amp.gain.cancelAndHoldAtTime(t); } catch (e) { amp.gain.cancelScheduledValues(t); }
-      amp.gain.setTargetAtTime(0, t, Math.max(0.002, rel / 4));
-      const end = t + rel * 1.5 + 0.06;
+      const rt = Math.max(t, when);
+      try { amp.gain.cancelAndHoldAtTime(rt); } catch (e) { amp.gain.cancelScheduledValues(rt); }
+      amp.gain.setTargetAtTime(0, rt, Math.max(0.002, rel / 4));
+      const end = rt + rel * 1.5 + 0.06;
       try { src.stop(end); } catch (e) { /* noop */ }
       if (lfo) try { lfo.stop(end); } catch (e) { /* noop */ }
     },
     kill(t) {
       if (voice.done && voice.endAt <= t) return;
       voice.done = true;
-      try { amp.gain.cancelAndHoldAtTime(t); } catch (e) { amp.gain.cancelScheduledValues(t); }
-      amp.gain.setTargetAtTime(0, t, 0.003);
-      try { src.stop(t + 0.03); } catch (e) { /* noop */ }
-      if (lfo) try { lfo.stop(t + 0.03); } catch (e) { /* noop */ }
+      if (t <= when) {
+        amp.gain.cancelScheduledValues(when);
+        amp.gain.setValueAtTime(0, when);
+        try { src.stop(when + 0.002); } catch (e) { /* noop */ }
+        if (lfo) try { lfo.stop(when + 0.002); } catch (e) { /* noop */ }
+        return;
+      }
+      const kt = Math.max(t, when);
+      try { amp.gain.cancelAndHoldAtTime(kt); } catch (e) { amp.gain.cancelScheduledValues(kt); }
+      amp.gain.setTargetAtTime(0, kt, 0.003);
+      try { src.stop(kt + 0.03); } catch (e) { /* noop */ }
+      if (lfo) try { lfo.stop(kt + 0.03); } catch (e) { /* noop */ }
     },
   };
   if (dur != null) {
@@ -128,8 +150,11 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
     try { src.stop(when + 30); } catch (e) { /* safety */ }
     if (lfo) lfo.stop(when + 30);
   }
-  if (P.choke) tgt.v.choke[P.choke].push(voice);
-  if (tgt === S.live) S.playhead = { t0: when, from: a, to: z, rate, rev: P.reverse, buf, loop: P.mode === 'loop' && dur == null };
+  const grp = P.choke || 0;
+  if (!tgt.v.choke[grp]) tgt.v.choke[grp] = [];
+  else if (grp === 0) tgt.v.choke[0] = tgt.v.choke[0].filter((v) => !v.done && v.endAt > when);
+  tgt.v.choke[grp].push(voice);
+  if (tgt === S.live) { S.playhead = { t0: when, from: a, to: z, rate, rev: P.reverse, buf, loop: P.mode === 'loop' && dur == null }; animate(); }
   return voice;
 }
 export function playDrum(tgt, ri, when, vel = 1) {

@@ -27,9 +27,11 @@ const db = () => {
       r.onupgradeneeded = () => r.result.createObjectStore('models');
       r.onsuccess = () => {
         r.result.onversionchange = () => { r.result.close(); dbp = null; };
+        r.result.onclose = () => { dbp = null; };
         res(r.result);
       };
       r.onerror = () => { dbp = null; rej(r.error); };
+      r.onblocked = () => { dbp = null; rej(new Error('AI storage blocked by another tab')); };
     });
   }
   return dbp;
@@ -69,15 +71,20 @@ async function download(progress: (done: number, total: number) => void) {
     parts.push(value); got += value.length;
     progress(got, total);
   }
-  const tgz = new Uint8Array(got);
+  let tgz: Uint8Array<ArrayBuffer> | null = new Uint8Array(got);
   let o = 0;
   for (const p of parts) { tgz.set(p, o); o += p.length; }
+  parts.length = 0;
   const hash = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-512', tgz))));
   if (hash !== MODEL_SHA512) throw new Error('the downloaded file isn’t the expected one (checksum mismatch)');
-  const tar = new Uint8Array(await new Response(new Blob([tgz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const blob = new Blob([tgz]);
+  tgz = null;
+  let tar: Uint8Array | null = new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   const onnx = untar(tar, MODEL_FILE);
   if (!onnx) throw new Error('model file not found in the package');
-  await idb('readwrite', (s) => s.put(onnx.slice().buffer, MODEL_KEY));
+  const buf = onnx.slice().buffer;
+  tar = null;
+  await idb('readwrite', (s) => s.put(buf, MODEL_KEY));
 }
 function untar(tar: Uint8Array, want: string): Uint8Array | null {
   const dec = new TextDecoder();
@@ -183,7 +190,10 @@ async function handle(msg) {
       const input = resample(ch.length > 1 ? ch : [ch[0], ch[0]], sr, SR);
       const tracks = await separateTracks(m, { channelData: input, sampleRate: SR }, (d, t) => progress('split', d, t));
       const out: Record<string, Float32Array[]> = {};
-      for (const [name, t] of Object.entries(tracks) as [string, { channelData: Float32Array[] }][]) out[name] = resample(t.channelData.map((c) => c.slice()), SR, sr, len);
+      for (const [name, t] of Object.entries(tracks) as [string, { channelData: Float32Array[] }][]) {
+        if (name === 'other') continue; // panel computes music = mix - drums - bass - vocals
+        out[name] = sr === SR ? t.channelData.map((c) => c.slice()) : resample(t.channelData, SR, sr, len);
+      }
       const transfer = Object.values(out).flat().map((a) => a.buffer);
       return reply({ type: 'result', stems: out, backend }, transfer);
     }

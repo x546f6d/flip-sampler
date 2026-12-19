@@ -1236,6 +1236,56 @@ await section('fallback', async () => {
   await fp.close();
 });
 
+await section('regressions', async () => {
+  await tab('sample');
+  await S(() => {
+    const S = window.__crate;
+    S.bank = 'A';
+    S.levels.on = false;
+    S.padParams[0].mode = 'oneshot';
+    S.padParams[0].choke = 0;
+    S.padParams[0].decay = 100;
+    S.padParams[0].release = 0;
+    S.markers = [];
+    S.live.v.choke[0] = [];
+    S.active = true;
+  });
+  await page.keyboard.down('KeyZ');
+  await wait(40);
+  await page.keyboard.up('KeyZ');
+  await wait(120);
+  check('oneshot pad does not cut off on keyup', await S(() => {
+    const list = window.__crate.live.v.choke[0] || [];
+    return list.length > 0 && list.some((v) => !v.done);
+  }));
+  await S(() => {
+    const S = window.__crate;
+    S.patterns.A.events = [{ t: 0, k: 'drum', i: 0, v: 1, take: 1, recAt: 999999 }];
+    S.patterns.A.bars = 2;
+    S.patterns.A.chops[16] = 2;
+  });
+  await tab('beat');
+  await click('.groove');
+  check('GROOVE preserves bar 2 and chop steps', await S(() => {
+    const p = window.__crate.patterns.A;
+    return p.bars === 2 && p.chops[16] === 2;
+  }));
+  await click('.t-play');
+  await wait(80);
+  check('Stop -> Play clears recAt on recorded events', await S(() => {
+    const ev = window.__crate.patterns.A.events[0];
+    return ev && ev.recAt === undefined;
+  }));
+  await click('.t-play');
+  await S(() => {
+    const S = window.__crate;
+    S.patterns.A.events = [];
+    S.patterns.A.chops[16] = 0;
+    S.patterns.A.bars = 1;
+  });
+  await tab('sample');
+});
+
 await section('errors', async () => {
   check('no page errors in the whole run', errors.length === 0, errors.slice(0, 4).join(' | '));
 });

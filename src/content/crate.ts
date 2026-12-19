@@ -51,9 +51,20 @@ async function audioOf(it: CrateItem) {
   if (a.sr !== S.sr) ch = DSP.resample(ch, a.sr / S.sr);
   return ch;
 }
+let previewNode: AudioBufferSourceNode | null = null;
+let previewId = '';
+export function stopCratePreview() {
+  if (previewNode) { try { previewNode.stop(); } catch (e) { /* noop */ } previewNode = null; }
+  previewId = '';
+}
 async function preview(it: CrateItem) {
+  if (previewId === it.id && previewNode) { stopCratePreview(); return; }
+  stopCratePreview();
   await resumeAudio();
-  playBuf(S.ctx, DSP.makeBuffer(S.ctx, await audioOf(it), S.sr), S.mix.sampleBus, S.ctx.currentTime + 0.01);
+  const node = playBuf(S.ctx, DSP.makeBuffer(S.ctx, await audioOf(it), S.sr), S.mix.sampleBus, S.ctx.currentTime + 0.01);
+  previewNode = node;
+  previewId = it.id;
+  node.onended = () => { if (previewNode === node) { previewNode = null; previewId = ''; } };
 }
 async function toRow(it: CrateItem, ri: number) {
   await resumeAudio();
@@ -68,11 +79,14 @@ async function toRow(it: CrateItem, ri: number) {
   toast(`“${it.name}” is now the ${ROWS[ri]}.`);
 }
 
+let crateRenderSeq = 0;
 export async function renderCrate() {
+  const seq = ++crateRenderSeq;
   const list = $('.cratelist');
   if (!list) return;
   let items: CrateItem[] = [];
   try { items = await DISK.crateList(); } catch (e) { /* storage blocked */ }
+  if (seq !== crateRenderSeq) return;
   const counts = { all: items.length };
   items.forEach((it) => { counts[it.tag || 'none'] = (counts[it.tag || 'none'] || 0) + 1; });
   $('.crate-tags').innerHTML = ['all', ...TAGS].map((t) => `<button class="k xs ctag${t === filter ? ' sel' : ''}" data-tag="${t}">${t.toUpperCase()} ${counts[t] || 0}</button>`).join('');
