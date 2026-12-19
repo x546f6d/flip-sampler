@@ -269,6 +269,11 @@ function clickBuf(ctx: BaseAudioContext, accent: boolean): AudioBuffer {
   }
   return pair[accent ? 1 : 0];
 }
+const activeClicks = new Set<AudioBufferSourceNode>();
+export function cancelClicks() {
+  activeClicks.forEach((n) => { try { n.stop(); } catch (e) { /* noop */ } });
+  activeClicks.clear();
+}
 export function click(when: number, accent = false) {
   const vol = S.clickVol == null ? 1 : S.clickVol;
   if (vol <= 0.001) return;
@@ -278,5 +283,7 @@ export function click(when: number, accent = false) {
   const g = ctx.createGain();
   g.gain.value = Math.min(1.25, vol * 0.85);
   src.connect(g); g.connect(ctx.destination);
+  activeClicks.add(src);
+  src.onended = () => activeClicks.delete(src);
   src.start(Math.max(when, ctx.currentTime));
 }

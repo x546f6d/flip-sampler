@@ -2,7 +2,7 @@ import { DSP, MAX_REC_SECONDS, fmt, fmtClock } from './config';
 import { S } from './state';
 import { resumeAudio, updateNoise } from './engine';
 import { loadSample } from './capture';
-import { click, playBuf } from './voices';
+import { cancelClicks, click, playBuf } from './voices';
 import { stepDur } from './sequencer';
 import { $ } from './ui/panel';
 import { renderPadRecDragChip, syncAllDragReady } from './ui/drag';
@@ -21,6 +21,7 @@ export function stopPadRecClick() {
     clearInterval(S.padRec.clkTimer);
     S.padRec.clkTimer = 0;
   }
+  if (!S.playing) cancelClicks();
 }
 
 export function syncPadRecClick() {
@@ -140,6 +141,7 @@ export function stopPadRec() {
     updateNoise();
     return toast('No pad audio recorded. Hit the pads while REC PADS is on.');
   }
+  DSP.fadeEdges(trimmed, S.sr, 0.004);
   S.padRec.ch = trimmed;
   S.padRec.buf = DSP.makeBuffer(S.ctx, trimmed, S.sr);
   S.padRec.ver++;

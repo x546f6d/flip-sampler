@@ -1649,10 +1649,17 @@ await section('mpc 2000 features', async () => {
   check('Metronome note division selector switches between 1/4, 1/8 & 1/2', rate8 === 2 && (await st('S.clickRate')) === 4, `1/8=${rate8}, 1/4=${await st('S.clickRate')}`);
   await tab('sample');
 
-  // 10. Live REC PADS audio recording, standalone click, drag chip & CLEAR
+  // 10. Live REC PADS audio recording: zero metronome bleed, draggable WAV chip & CLEAR
   await click('.chop-8');
-  await wait(80);
+  await wait(450); // let any previous drum tail decay cleanly before silence-bleed check
+  // First verify metronome alone does NOT bleed into REC PADS at all
   await click('.t-click'); // turn on 1/4 metronome while stopped
+  await click('.pad-rec');
+  await wait(550); // let woodblock click fire while no pads are played
+  await click('.pad-rec');
+  const bleedInfo = await st('S.padRec.buf ? { dur: S.padRec.buf.duration, pk: Math.max(...S.padRec.ch[0].map(Math.abs)) } : null');
+  check('Metronome click has zero bleed into REC PADS audio', !bleedInfo, JSON.stringify(bleedInfo));
+  // Now record real pad hits with metronome ticking
   await click('.pad-rec');
   await wait(120);
   await page.keyboard.down('KeyZ'); await wait(220); await page.keyboard.up('KeyZ');

@@ -2,7 +2,7 @@ import type { StepOpts, Target } from './types';
 import { DR, KEYS, MAXSTEPS, NR_OPTS, PATS, ROWS, TRACKS, hash01 } from './config';
 import { S } from './state';
 import { resumeAudio, updateNoise } from './engine';
-import { click, duck, playBuf, playDrum, playPad } from './voices';
+import { cancelClicks, click, duck, playBuf, playDrum, playPad } from './voices';
 import { eraseStep, recordHit, setErasing, triggerHit, withNv } from './live';
 import { stopStemPreview } from './stems';
 import { stopCratePreview } from './crate';
@@ -251,6 +251,7 @@ export function stopBeat() {
   S.playing = false;
   setErasing(false);
   clearInterval(S.timer);
+  cancelClicks();
   stopCratePreview();
   const now = S.ctx.currentTime;
   ['loop', 'open'].forEach((k) => { if (S.live.v[k]) { try { S.live.v[k].stop(now + 0.01); } catch (e) { /* noop */ } S.live.v[k] = null; } });

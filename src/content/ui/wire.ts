@@ -6,6 +6,7 @@ import { resumeAudio, updateFx } from '../engine';
 import { addMark, autoGrab, grabLast, loadSample, normalizeSample, snapshot, toggleCapture } from '../capture';
 import { process, processSoon } from '../process';
 import { songOn, stopBeat, toggleBeat, touchPat } from '../sequencer';
+import { cancelClicks } from '../voices';
 import { clearPadRec, loadPadRecAsSample, syncPadRecClick, togglePadRec, togglePadRecPreview } from '../padrec';
 import { setErasing } from '../live';
 import { applyGroove, bpmFromSample, fitSampleToBpm, setBars, setBpm, tapTempo } from '../kit';
@@ -150,7 +151,7 @@ export function initUiWire() {
   });
   on('.t-tap', 'click', tapTempo);
   on('.t-bpm', 'change', (e) => { setBpm(+e.target.value); e.target.value = String(S.bpm); syncPadRecClick(); });
-  on('.t-click', 'click', () => { S.click = !S.click; updateTransport(); syncPadRecClick(); changed(); });
+  on('.t-click', 'click', () => { S.click = !S.click; if (!S.click) cancelClicks(); updateTransport(); syncPadRecClick(); changed(); });
   on('.t-crate', 'change', (e) => { S.clickRate = +e.target.value || 4; syncPadRecClick(); changed(); });
   on('.t-cnt', 'click', () => { S.countIn = !S.countIn; updateTransport(); changed(); toast(S.countIn ? '1-bar COUNT-IN on when recording.' : 'COUNT-IN off.'); });
   on('.t-song', 'click', () => {
