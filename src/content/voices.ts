@@ -232,18 +232,51 @@ export function duck(tgt, when) {
     p.setTargetAtTime(1, when + 0.035, rel / 3);
   });
 }
+const clickCache = new WeakMap<BaseAudioContext, [AudioBuffer, AudioBuffer]>();
+function clickBuf(ctx: BaseAudioContext, accent: boolean): AudioBuffer {
+  let pair = clickCache.get(ctx);
+  if (!pair) {
+    const make = (f1: number, f2: number, tau: number, peak: number, tap: number, initSeed: number) => {
+      const sr = ctx.sampleRate;
+      const len = Math.ceil(sr * 0.042);
+      const buf = ctx.createBuffer(1, len, sr);
+      const d = buf.getChannelData(0);
+      const atk = Math.max(1, Math.round(sr * 0.00035));
+      let seed = initSeed;
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        const rise = i < atk ? 0.5 - 0.5 * Math.cos((Math.PI * i) / atk) : 1;
+        // Fixed woodblock / clave modal resonances (G6 accent / C6 beat — musical 5th, no laser sweep)
+        const body = Math.sin(2 * Math.PI * f1 * t) * Math.exp(-t / tau)
+          + 0.16 * Math.sin(2 * Math.PI * f2 * t) * Math.exp(-t / 0.0024);
+        // Subtle 1.5 ms woody stick tap transient
+        seed = (seed * 1664525 + 1013904223) | 0;
+        const wn = ((seed >>> 16) / 32768) - 1;
+        lp += 0.35 * (wn - lp);
+        const stick = (wn - lp) * Math.exp(-t / 0.0012) * tap;
+        // Smooth fade-out at buffer end to guarantee zero trailing click
+        const tail = i > len - 64 ? (len - i) / 64 : 1;
+        d[i] = Math.tanh((body + stick) * 1.15) * peak * rise * tail;
+      }
+      return buf;
+    };
+    pair = [
+      make(1046.5, 2490, 0.007, 0.68, 0.22, 4242), // normal beat: warm C6 woodblock "tock"
+      make(1568.0, 3730, 0.0085, 0.92, 0.28, 1337), // downbeat accent: crisp G6 woodblock "tick"
+    ];
+    clickCache.set(ctx, pair);
+  }
+  return pair[accent ? 1 : 0];
+}
 export function click(when: number, accent = false) {
   const vol = S.clickVol == null ? 1 : S.clickVol;
   if (vol <= 0.001) return;
-  const o = S.ctx.createOscillator();
-  o.type = 'triangle';
-  o.frequency.setValueAtTime(accent ? 1650 : 1100, when);
-  o.frequency.exponentialRampToValueAtTime(accent ? 1200 : 820, when + 0.025);
-  const g = S.ctx.createGain();
-  const pk = Math.min(1.2, (accent ? 0.78 : 0.5) * vol);
-  g.gain.setValueAtTime(0.0001, when);
-  g.gain.linearRampToValueAtTime(pk, when + 0.001);
-  g.gain.setTargetAtTime(0.0001, when + 0.003, 0.016);
-  o.connect(g); g.connect(S.ctx.destination);
-  o.start(when); o.stop(when + 0.09);
+  const ctx = S.ctx;
+  const src = ctx.createBufferSource();
+  src.buffer = clickBuf(ctx, accent);
+  const g = ctx.createGain();
+  g.gain.value = Math.min(1.25, vol * 0.85);
+  src.connect(g); g.connect(ctx.destination);
+  src.start(Math.max(when, ctx.currentTime));
 }
