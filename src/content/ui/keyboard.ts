@@ -8,6 +8,7 @@ import { stopStemPreview } from '../stems';
 import { host } from './panel';
 import { releasePerfHolds } from './perform';
 import { playSelection, stopPreview } from './preview';
+import { nudgeChop } from './wave';
 
 const padForCode = (code) => {
   const m = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(code || '');
@@ -21,6 +22,9 @@ const isTyping = (e) => {
   return !!t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable
     || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(t.type)));
 };
+const isControlFocused = (e) => e.composedPath().some((el) => el && (
+  el.getAttribute?.('role') === 'slider' || el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.isContentEditable
+));
 
 export function initUiKeyboard() {
 
@@ -44,6 +48,11 @@ export function initUiKeyboard() {
       if (e.code === 'KeyY' || e.shiftKey) redo(); else undo();
       e.preventDefault(); e.stopImmediatePropagation(); return;
     }
+    // ArrowLeft / ArrowRight nudges the active chop marker (Shift = 15 ms, Alt = end edge)
+    if (S.active && S.view === 'open' && !e.ctrlKey && !e.metaKey && !isControlFocused(e) && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+      nudgeChop(e.code === 'ArrowRight' ? 1 : -1, e.shiftKey, e.altKey);
+      e.preventDefault(); e.stopImmediatePropagation(); return;
+    }
     if (S.active && S.view === 'open' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e)) {
       let handled = true;
       const pi = padForCode(e.code);
@@ -55,7 +64,7 @@ export function initUiKeyboard() {
       if (handled) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     }
   }, true);
-  // keys typed inside the panel (knobs, fields) reach their controls, then stop at the panel
-  ['keydown', 'keyup', 'keypress'].forEach((t) => host.addEventListener(t, (e) => e.stopPropagation()));
+  // keys typed inside inputs/sliders reach their controls, then stop at the panel (unused keys on buttons still reach YouTube)
+  ['keydown', 'keyup', 'keypress'].forEach((t) => host.addEventListener(t, (e) => { if (isControlFocused(e)) e.stopPropagation(); }));
   window.addEventListener('blur', () => { releaseAllPads(); releasePerfHolds(); });
 }

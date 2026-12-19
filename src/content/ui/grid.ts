@@ -133,10 +133,15 @@ export function initUiGrid() {
     lab.textContent = r === 'chops' ? 'CHOPS' : '';
     if (r !== 'chops') {
       labelEls.push(lab);
-      lab.addEventListener('click', async () => {
-        await resumeAudio();
-        if (!S.kitBuffers.length) S.kitBuffers = await DR.loadKit(S.ctx, S.kitId === 'custom' ? 'boombap' : S.kitId);
-        if (S.kitBuffers[ri]) playBuf(S.ctx, S.kitBuffers[ri], S.mix.drumBus, S.ctx.currentTime + 0.005);
+      lab.addEventListener('click', () => {
+        if (S.ctx && S.ctx.state === 'running' && S.kitBuffers[ri]) {
+          playBuf(S.ctx, S.kitBuffers[ri], S.mix.drumBus, S.ctx.currentTime);
+          return;
+        }
+        resumeAudio().then(async () => {
+          if (!S.kitBuffers.length) S.kitBuffers = await DR.loadKit(S.ctx, S.kitId === 'custom' ? 'boombap' : S.kitId);
+          if (S.kitBuffers[ri]) playBuf(S.ctx, S.kitBuffers[ri], S.mix.drumBus, S.ctx.currentTime);
+        });
       });
       lab.addEventListener('dragover', (e) => { e.preventDefault(); lab.classList.add('drop'); });
       lab.addEventListener('dragleave', () => lab.classList.remove('drop'));

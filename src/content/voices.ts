@@ -65,6 +65,7 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.playbackRate.value = rate;
+  if (tgt === S.live && S.midi.pitchBend) src.detune.value = S.midi.pitchBend * 200;
   const needFilt = P.cutoff < 100 || P.reso > 0 || P.fenv !== 0 || P.lfoAmt > 0;
   let filt: BiquadFilterNode | null = null;
   let lfo: OscillatorNode | null = null;
@@ -99,7 +100,8 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
     ? (o.len != null ? o.len : o.live ? null : stepDur() * 4)
     : (P.mode === 'gate' ? (o.len != null ? Math.min(o.len, natural) : o.live ? null : natural) : natural);
   const fo = dur != null && P.mode === 'oneshot' ? Math.max(0.006, Math.min(dur * 0.9, fadeSec(P.fadeOut))) : 0;
-  const atkEff = dur != null && P.mode === 'oneshot' ? Math.min(Math.max(0.002, atk), Math.max(0.002, dur - fo)) : Math.max(0.002, atk);
+  const minAtk = atk > 0 ? Math.max(0.002, atk) : 0.0005;
+  const atkEff = dur != null && P.mode === 'oneshot' ? Math.min(minAtk, Math.max(0.0005, dur - fo)) : minAtk;
   const peak = (o.vel == null ? 1 : o.vel) * (P.vol / 100);
   amp.gain.setValueAtTime(0, when);
   amp.gain.linearRampToValueAtTime(peak, when + atkEff);
@@ -112,6 +114,10 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
   }
   const voice: Voice = {
     done: false,
+    setDetune(cents: number, t: number) {
+      if (voice.done) return;
+      try { src.detune.setTargetAtTime(cents, Math.max(t, when), 0.008); } catch (e) { /* noop */ }
+    },
     release(t) {
       if (P.mode === 'oneshot' || voice.done) return;
       voice.done = true;

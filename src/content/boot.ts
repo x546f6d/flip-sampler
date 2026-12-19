@@ -5,7 +5,7 @@ import { loadSample } from './capture';
 import { applyState, flushAutosave, renderAll } from './projects';
 import { host } from './ui/panel';
 import { connectMidi, midiPrefs, renderMidi } from './midi';
-import { setPro, setTab } from './ui/mode';
+import { setPro, setTab, setWide } from './ui/mode';
 import { setView } from './ui/window';
 import { resetHistory } from './history';
 
@@ -31,13 +31,14 @@ export function initBoot() {
     (document.body || document.documentElement).appendChild(host);
     renderAll();
     setPro(!!p.pro, true);
+    setWide(!!p.wide, true);
     resetHistory();
     setTab(S.tab);
     if (!meta) S.audioLoaded = true; // nothing to restore
     setView(S.view); // audio + the "last 15 s" buffer start the first time FLIP is opened in this tab
     bootDone();
     const mp = await midiPrefs.get();
-    ['padNotes', 'vel', 'map', 'clock'].forEach((k) => { if (mp[k] != null) S.midi[k] = mp[k]; });
+    ['padNotes', 'vel', 'mode', 'map', 'clock'].forEach((k) => { if (mp[k] != null) S.midi[k] = mp[k]; });
     S.midi.auto = !!mp.auto;
     renderMidi();
     if (mp.auto && S.view === 'open') connectMidi(true); // permission was given before: reconnect silently

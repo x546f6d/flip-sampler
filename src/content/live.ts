@@ -6,11 +6,12 @@ import { duck, effParams, levelValue, padRegion, playDrum, playPad } from './voi
 import { audible, locate, patSteps, posNow, startFreeRun, startLoop, stepDur, stopFreeRun, touchPat } from './sequencer';
 import { changed } from './projects';
 import { $$ } from './ui/panel';
-import { flashPad, padEls, renderChopSelector, renderPads } from './ui/pads';
+import { flashPad, padEls, renderChopSelector } from './ui/pads';
 import { renderPadPage } from './ui/knobs';
 import { renderGrid, renderMutes } from './ui/grid';
 import { renderPerfButtons } from './ui/perform';
-import { animate, stopPreview } from './ui/preview';
+import { animate } from './ui/preview';
+import { updateTransport } from './ui/updaters';
 import { drawWave } from './ui/wave';
 
 // ================================================================ live pads, 16 levels, note repeat, recording
@@ -50,37 +51,51 @@ export function recordHit(h: Hit, gposF: number, lenSteps?: number): SeqEvent {
 const waking = new Set();
 export const isKeyActive = (key: string) => S.held.has(key) || waking.has(key);
 export const releaseAllPads = () => { [...S.held.keys()].forEach(padUp); waking.clear(); };
-export async function padDown(i, vel, key, solo = false) {
-  if (!S.ctx) initAudio();
-  let letGo = false;
-  if (S.ctx.state !== 'running') {
-    if (waking.has(key)) return;
-    waking.add(key);
-    await resumeAudio();
-    letGo = !waking.has(key);
-    waking.delete(key);
-  }
+async function wakeAndTrigger(i: number, vel: number, key: string, solo: boolean, chromaSemi?: number) {
+  if (waking.has(key)) return;
+  waking.add(key);
+  await resumeAudio();
+  const letGo = !waking.has(key);
+  waking.delete(key);
   if (S.held.has(key)) return;
-  if (letGo) { padDownNow(i, vel, key, solo); padUp(key); return; }
+  if (letGo) { padDownNow(i, vel, key, solo, chromaSemi); padUp(key); return; }
+  padDownNow(i, vel, key, solo, chromaSemi);
+}
+export function padDown(i: number, vel: number, key: string, solo = false) {
+  if (!S.ctx) initAudio();
+  if (S.ctx.state !== 'running') { wakeAndTrigger(i, vel, key, solo); return; }
+  if (S.held.has(key)) return;
   padDownNow(i, vel, key, solo);
 }
-function padDownNow(i, vel, key, solo) {
-  if (S.bank === 'C') return performDown(i, key, !!solo);
-  const h = buildHit(i, vel);
+export function padDownChromatic(midiNote: number, vel: number, key: string) {
+  if (!S.ctx) initAudio();
+  const semi = Math.max(-36, Math.min(36, midiNote - 60));
+  if (S.ctx.state !== 'running') { wakeAndTrigger(S.editPad, vel, key, false, semi); return; }
+  if (S.held.has(key)) return;
+  padDownNow(S.editPad, vel, key, false, semi);
+}
+function padDownNow(i: number, vel: number, key: string, solo: boolean, chromaSemi?: number) {
+  if (chromaSemi == null && S.bank === 'C') return performDown(i, key, !!solo);
+  const h: Hit | null = chromaSemi != null
+    ? (padRegion(i) ? { k: 'chop', i, pad: i, vel, lvl: { p: 'tune', x: chromaSemi } } : null)
+    : buildHit(i, vel);
   if (!h) return;
   h.key = key;
   S.held.set(key, h);
-  padEls[i].classList.add('down');
-  if (h.k === 'chop' && !S.levels.on) selectPad(i);
-  stopPreview();
-  if (S.nr.on) {
+  const hadPreview = !!S.preview;
+  if (hadPreview) { try { S.preview.node.stop(); } catch (e) { /* noop */ } S.preview = null; }
+  // Start audio FIRST with zero artificial lookahead or DOM work ahead of src.start()
+  if (S.nr.on && chromaSemi == null) {
     h.repeat = true;
     if (!S.playing) startFreeRun();
   } else {
-    h.voice = triggerHit(S.live, h, S.ctx.currentTime + 0.004, true);
+    h.voice = triggerHit(S.live, h, S.ctx.currentTime, true);
     if (S.rec.armed && S.playing) h.ev = recordHit(h, posNow());
-    flashPad(i);
+    flashPad(h.pad);
   }
+  if (padEls[h.pad]) padEls[h.pad].classList.add('down');
+  if (chromaSemi == null && h.k === 'chop' && !S.levels.on) selectPad(i);
+  if (hadPreview) updateTransport();
   updateNoise();
   animate();
 }
@@ -146,6 +161,13 @@ export function perfAction(what, down) {
 }
 export function selectPad(i) {
   if (S.editPad === i) return;
+  const prev = S.editPad;
   S.editPad = i;
-  renderPads(); renderChopSelector(); renderPadPage();
+  if (S.tab === 'pad') {
+    renderPadPage();
+    return;
+  }
+  if (padEls[prev]) padEls[prev].classList.remove('edit');
+  if (padEls[i] && S.bank === 'A' && !S.levels.on) padEls[i].classList.add('edit');
+  renderChopSelector();
 }

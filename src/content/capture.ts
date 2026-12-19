@@ -78,3 +78,17 @@ export function loadSample(ch, name, { recent = true, undoable = true, quiet = f
   drawWave(); process(); renderPads(); changed();
   if (!quiet) toast(`Sampled ${fmt(ch[0].length / S.sr)}. Drag on the screen to pick your part.`);
 }
+export async function loadAudioFile(file: File) {
+  if (!file) return;
+  try {
+    await resumeAudio();
+    const buf = await S.ctx.decodeAudioData(await file.arrayBuffer());
+    let ch = DSP.getChannels(buf);
+    if (ch.length === 1) ch = [ch[0], ch[0].slice()];
+    if (buf.sampleRate !== S.sr) ch = DSP.resample(ch, buf.sampleRate / S.sr);
+    const name = file.name.replace(/\.[^.]+$/, '').slice(0, 48) || 'Dropped sample';
+    loadSample(ch, name);
+  } catch (e) {
+    toast('Could not decode audio file. Drop a WAV, MP3, FLAC, OGG or M4A.');
+  }
+}

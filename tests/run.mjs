@@ -954,7 +954,7 @@ await section('drag', async () => {
   const early = await drag('pad0');
   check('dragging before the file is ready asks to try again', early.prevented);
   await H.locator('[data-drag=pad0]').hover();
-  await wait(800);
+  await H.locator('[data-drag=pad0].ready').waitFor({ timeout: 10000 });
   const d = await drag('pad0');
   check('drag carries a WAV file for the DAW', !d.prevented && /^audio\/wav:.+_chop01\.wav:blob:/.test(d.url), d.url.slice(0, 60));
   const w = wavInfo(Buffer.from(await fileOf(d.url)));
@@ -962,7 +962,7 @@ await section('drag', async () => {
   check('…the pad as it sounds', w.ok && near(w.seconds, padLen, 0.25), `${w.seconds.toFixed(2)}s`);
   await tab('beat');
   await H.locator('[data-drag=beat]').hover();
-  await wait(2500);
+  await H.locator('[data-drag=beat].ready').waitFor({ timeout: 15000 });
   const bd = await drag('beat');
   const bw = wavInfo(Buffer.from(await fileOf(bd.url)));
   const want = await st('Math.max(S.patterns[S.cur].bars * 16, S.exportBars * 16) * 15 / S.bpm');
@@ -1389,7 +1389,7 @@ await section('formats & layout', async () => {
 
   await tab('sample');
   const sRow2 = await oneLine('.page[data-page=sample] .row.compact');
-  const sPerf = await oneLine('.page[data-page=sample] .row.perform.pro.compact');
+  const sPerf = await oneLine('.col-pads .row.perform.pro.compact');
   check('SAMPLE row 2 (PREVIEW..UNDO) fits on one line', sRow2.ok, `spread ${sRow2.spread}px`);
   check('SAMPLE perform row (A..TUNE) fits on one line', sPerf.ok, `spread ${sPerf.spread}px`);
 
@@ -1398,6 +1398,98 @@ await section('formats & layout', async () => {
   const bPat = await oneLine('.page[data-page=beat] .row.pro.compact');
   check('BEAT kits row fits on one line', bKits.ok, `spread ${bKits.spread}px`);
   check('BEAT pattern row fits on one line', bPat.ok, `spread ${bPat.spread}px`);
+  await tab('sample');
+});
+
+await section('mpc ux & latency', async () => {
+  await tab('sample');
+  await click('.chop-8');
+  await wait(80);
+  await S(() => { window.__crate.active = true; window.__crate.bank = 'A'; window.__crate.levels.on = false; window.__crate.nr.on = false; });
+
+  // 1. Zero-latency synchronous pad trigger on keyclick and mouseclick
+  const lat = await root$((r) => {
+    const S = window.__crate;
+    const orig = AudioBufferSourceNode.prototype.start;
+    const hits = [];
+    AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
+      hits.push({ dt: when - S.ctx.currentTime, sync: true });
+      return orig.call(this, when, ...rest);
+    };
+    try {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', bubbles: true, cancelable: true }));
+      const afterKey = hits.length;
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyZ', bubbles: true, cancelable: true }));
+      const pad2 = r.querySelectorAll('.main-pads .pad')[13];
+      pad2.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true, cancelable: true }));
+      const afterClick = hits.length;
+      pad2.dispatchEvent(new PointerEvent('pointerup', { button: 0, bubbles: true, cancelable: true }));
+      return { afterKey, afterClick, maxDt: Math.max(...hits.map((h) => h.dt)) };
+    } finally {
+      AudioBufferSourceNode.prototype.start = orig;
+    }
+  });
+  check('keyclick & mouseclick trigger pads synchronously with 0ms lookahead', lat.afterKey === 1 && lat.afterClick === 2 && lat.maxDt <= 0.001, JSON.stringify(lat));
+
+  // 2. Toggleable Wide 2-column MPC mode
+  await click('.wide-btn');
+  await wait(120);
+  const wideBox = await root$((r) => {
+    const p = r.querySelector('.panel').getBoundingClientRect();
+    const m = r.querySelector('.col-main').getBoundingClientRect();
+    const d = r.querySelector('.col-pads').getBoundingClientRect();
+    return { w: Math.round(p.width), sideBySide: d.left >= m.right - 2 && d.height > 100 };
+  });
+  check('WIDE mode opens 2-column MPC layout (pads docked on right)', wideBox.w > 800 && wideBox.sideBySide, JSON.stringify(wideBox));
+  await tab('beat');
+  check('WIDE mode keeps 4×4 pads visible on BEAT tab', await root$((r) => !!r.querySelector('.main-pads').offsetParent));
+  await click('.wide-btn');
+  await wait(80);
+  check('narrow mode hides pads on BEAT tab', await root$((r) => !r.querySelector('.main-pads').offsetParent));
+  await tab('sample');
+
+  // 3. Fine chop nudging (ArrowLeft / ArrowRight, Shift coarse, Alt end edge)
+  await click('.chop-8');
+  await wait(100);
+  await S(() => { window.__crate.editPad = 1; window.__crate.active = true; });
+  const m0 = await st('S.markers[0]');
+  const m1 = await st('S.markers[1]');
+  await page.keyboard.press('ArrowRight');
+  const m0Right = await st('S.markers[0]');
+  await page.keyboard.press('Shift+ArrowLeft');
+  const m0ShiftLeft = await st('S.markers[0]');
+  await page.keyboard.press('Alt+ArrowRight');
+  const m1Right = await st('S.markers[1]');
+  check('←/→ nudges active chop start, Shift nudges further, Alt nudges end', m0Right > m0 && m0ShiftLeft < m0 && m1Right > m1, `${m0.toFixed(4)} → ${m0Right.toFixed(4)} → ${m0ShiftLeft.toFixed(4)}`);
+
+  // 4. Local audio file drop onto the green LCD
+  const prevName = await st('S.name');
+  const wavPath = await download('sample', 'drop_test.wav');
+  const wavBytes = [...fs.readFileSync(wavPath)];
+  await root$((r, bytes) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(bytes)], 'My_Local_Loop.wav', { type: 'audio/wav' }));
+    r.querySelector('.lcd-screen').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, wavBytes);
+  await until("S.name === 'My_Local_Loop' && S.procBuf && !S.busy", 10000);
+  check('dropping local WAV onto LCD loads it as the sample', (await st("S.name === 'My_Local_Loop'")) && prevName !== 'My_Local_Loop');
+  await click('.undo');
+  await processed();
+
+  // 5. PRO MIDI Chromatic Keyboard mode + Pitch Bend
+  await tab('midi');
+  if (!(await st('S.midi.direct'))) { await click('.midi-connect'); await wait(80); }
+  await H.locator('.mmode[data-mmode=chromatic]').click();
+  await S(() => { window.__crate.editPad = 0; window.__crate.padParams[0].mode = 'gate'; });
+  await midi([0x90, 67, 100]); // G3 = +7 semitones above C3 (60)
+  const chromaHit = await st('S.held.get("n67") && S.held.get("n67").lvl');
+  await midi([0xe0, 0x00, 0x7f]); // pitch bend up near +1.0
+  const bend = await st('S.midi.pitchBend');
+  await midi([0xe0, 0x00, 0x40]); // center
+  await midi([0x80, 67, 0]);
+  check('PRO MIDI Chromatic plays selected pad pitched + pitch bends', chromaHit && chromaHit.p === 'tune' && chromaHit.x === 7 && bend > 0.9, `${JSON.stringify(chromaHit)}, bend=${bend.toFixed(2)}`);
+  await H.locator('.mmode[data-mmode=pads]').click();
+  await S(() => { window.__crate.padParams[0].mode = 'oneshot'; });
   await tab('sample');
 });
 

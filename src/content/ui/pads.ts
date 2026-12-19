@@ -107,11 +107,18 @@ export function initUiPads() {
   });
   editPadEls = buildPadGrid($('.edit-pads'), true);
   editPadEls.forEach((b, i) => {
-    const playEdit = async () => {
+    const playEdit = () => {
+      if (S.ctx && S.ctx.state === 'running') {
+        if (padRegion(i)) playPad(S.live, i, S.ctx.currentTime, { vel: 1 });
+        selectPad(i);
+        animate();
+        return;
+      }
       selectPad(i);
-      await resumeAudio();
-      if (padRegion(i)) playPad(S.live, i, S.ctx.currentTime + 0.004, { vel: 1 });
-      animate();
+      resumeAudio().then(() => {
+        if (padRegion(i)) playPad(S.live, i, S.ctx.currentTime, { vel: 1 });
+        animate();
+      });
     };
     b.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); playEdit(); });
     b.addEventListener('click', (e) => { if (e.detail === 0) playEdit(); });
@@ -121,7 +128,15 @@ export function initUiPads() {
     const b = document.createElement('button');
     b.className = 'k xs';
     b.textContent = String(i + 1);
-    b.addEventListener('click', async () => { selectPad(i); await resumeAudio(); if (padRegion(i)) playPad(S.live, i, S.ctx.currentTime + 0.004, {}); });
+    b.addEventListener('click', () => {
+      if (S.ctx && S.ctx.state === 'running') {
+        if (padRegion(i)) playPad(S.live, i, S.ctx.currentTime, {});
+        selectPad(i);
+        return;
+      }
+      selectPad(i);
+      resumeAudio().then(() => { if (padRegion(i)) playPad(S.live, i, S.ctx.currentTime, {}); });
+    });
     chopPadsEl.appendChild(b);
   }
 }

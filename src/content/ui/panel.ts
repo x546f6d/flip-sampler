@@ -39,15 +39,19 @@ export function initUiPanel() {
       <div class="brand"><i class="led dot" title="Lit = hearing the video"></i><b>FLIP</b><small>BROWSER SAMPLER</small></div>
       <div class="vents"></div>
       <div class="hist"><button class="h-undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>↶</button><button class="h-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>↷</button></div>
+      <button class="wide-btn" title="Wide 2-column MPC layout: pads always visible on the right">${LED}WIDE</button>
       <button class="pro-btn" title="PRO shows every feature. Off = simple mode.">${LED}PRO</button>
       <div class="win"><button class="min" title="Minimise">–</button><button class="close" title="Hide (toolbar icon brings it back)">×</button></div>
     </header>
+    <div class="workspace">
+    <div class="col-main">
     <div class="bezel">
       <div class="lcd">
         <div class="lcd-top"><span class="lcd-mode">SAMPLE</span><span class="lcd-key">KEY --</span><span class="lcd-pos">PAT A</span><span class="lcd-bpm">090.0 BPM</span><span class="lcd-rec"></span><span class="lcd-save"></span></div>
         <div class="lcd-screen">
-          <canvas class="wave" role="img" aria-label="Waveform. Drag to select, double-click to add a chop, right-click a chop to remove it."></canvas>
-          <div class="lcd-empty">PLAY A VIDEO &gt; PRESS CAPTURE<br>OR GRAB THE LAST 15 SEC</div>
+          <canvas class="wave" role="img" aria-label="Waveform. Drag to select, double-click to add a chop, right-click a chop to remove it, or drop a local audio file."></canvas>
+          <div class="lcd-empty">PLAY A VIDEO &gt; PRESS CAPTURE<br>GRAB LAST 15S · OR DROP AUDIO FILE</div>
+          <div class="lcd-drop">DROP AUDIO FILE TO SAMPLE</div>
           <div class="lcd-busy">WORKING…</div>
         </div>
         <canvas class="overview" title="Overview: click or drag to move the zoomed view"></canvas>
@@ -58,7 +62,7 @@ export function initUiPanel() {
       <button class="k xs snap" title="Snap cuts to zero crossings (no clicks)">${LED}SNAP</button>
       <button class="k xs z-out" title="Zoom out">−</button><button class="k xs z-in" title="Zoom in">+</button>
       <button class="k xs z-sel" title="Zoom to selection">SEL</button><button class="k xs z-fit" title="Show everything">FIT</button></div>
-    <div class="under-lcd hint">DRAG SELECT · DBL-CLICK CHOP · RIGHT-CLICK REMOVE · WHEEL ZOOM · SHIFT+WHEEL SCROLL</div>
+    <div class="under-lcd hint">DRAG SELECT · DBL-CLICK CHOP · ←/→ NUDGE · WHEEL ZOOM · DROP WAV/MP3 ON LCD</div>
 
     <nav class="modes">
       ${['sample', 'pad', 'stems', 'beat', 'fx', 'keys', 'midi', 'disk'].map((m) => `<button data-tab="${m}"${['sample', 'beat', 'disk'].includes(m) ? '' : ' class="pro"'}>${LED}<span>${m.toUpperCase()}</span></button>`).join('')}
@@ -105,25 +109,6 @@ export function initUiPanel() {
           <small class="note">VINYL = PITCH + SPEED LINKED</small>
         </div>
       </div>
-      <div class="row perform pro compact">
-        <button class="k sm bank" data-bank="A">${LED}A · CHOPS</button>
-        <button class="k sm bank" data-bank="B">${LED}B · DRUMS</button>
-        <button class="k sm bank" data-bank="C" title="Pads 1-9 mute tracks (Shift = solo), 12 tape stop, 13-16 stutter">${LED}C · PERFORM</button>
-        <span class="grow"></span>
-        <button class="k sm lv" title="Spread the selected pad over all 16 pads">${LED}16 LEVELS</button>
-        <select class="lcdsel lv-p" aria-label="16 Levels parameter"><option value="tune">TUNE</option><option value="vol">VOLUME</option><option value="cutoff">FILTER</option><option value="decay">DECAY</option></select>
-      </div>
-      <div class="row perform pro">
-        <button class="k sm nr" title="Hold a pad to retrigger it in time">${LED}NOTE REPEAT</button>
-        <select class="lcdsel nr-r">${opts(NR_OPTS)}</select>
-      </div>
-      <div class="row">
-        <span class="lbl">CHOP</span><span class="grow"></span>
-        <button class="k sm chop-hit">AUTO CHOP</button><button class="k sm chop-8">÷8</button><button class="k sm chop-16">÷16</button><button class="k sm chop-clr">CLEAR</button>
-      </div>
-      <div class="pads main-pads"></div>
-      <div class="row drag-row"><span class="lbl" title="Drag a chip onto a track in FL Studio, Ableton, Logic… Click = download">DRAG TO DAW</span><div class="drag-chips drag-sample"></div></div>
-      <small class="note">KEYS 1234 / QWER / ASDF / ZXCV · SHIFT = SOFT HIT<span class="pro"> · THE LAST PAD YOU HIT IS THE ONE YOU EDIT ON PAD</span></small>
     </div>
 
     <!-- PAD -->
@@ -255,16 +240,17 @@ export function initUiPanel() {
       <div class="row"><button class="k red midi-connect">CONNECT MIDI</button><button class="k midi-bridge" title="Opens a small window that passes your controller to FLIP">OPEN MIDI BRIDGE</button>
         <span class="grow"></span><span class="lbl">IN</span><i class="led midi-led"></i></div>
       <div class="lcdstrip midi-status">NOT CONNECTED</div>
-      <div class="sect">PADS</div>
-      <div class="row"><button class="k pad-learn">${LED}LEARN PADS</button><button class="k sm pad-reset">RESET (C1–D#2)</button>
-        <span class="grow"></span><span class="lbl">VELOCITY</span><button class="k xs vel" data-vel="on">${LED}ON</button><button class="k xs vel" data-vel="full">${LED}FULL</button></div>
+      <div class="sect">PADS · KEYBOARD</div>
+      <div class="row compact"><span class="lbl">MODE</span><button class="k sm mmode" data-mmode="pads" title="Notes C1–D#2 trigger pads 1–16">${LED}PADS</button><button class="k sm mmode" data-mmode="chromatic" title="Play the selected pad chromatically across your MIDI keyboard (C3 = original pitch) + pitch wheel">${LED}CHROMATIC</button>
+        <span class="grow"></span><span class="lbl">VEL</span><button class="k xs vel" data-vel="on">${LED}ON</button><button class="k xs vel" data-vel="full">${LED}FULL</button></div>
+      <div class="row"><button class="k pad-learn">${LED}LEARN PADS</button><button class="k sm pad-reset">RESET (C1–D#2)</button></div>
       <div class="padmap"></div>
       <div class="sect">KNOBS · FADERS · BUTTONS</div>
       <div class="row"><button class="k red midi-learn">${LED}MIDI LEARN</button><button class="k sm learn-clear">CLEAR ALL</button><span class="grow"></span><small class="note">LEARN → CLICK A CONTROL → MOVE IT ON YOUR CONTROLLER</small></div>
       <div class="plist maplist"></div>
       <div class="sect">SYNC</div>
       <div class="row"><span class="lbl">CLOCK</span><button class="k sm clk" data-clk="int">${LED}INTERNAL</button><button class="k sm clk" data-clk="ext">${LED}EXTERNAL (DAW)</button></div>
-      <p class="note para">PADS FOLLOW THE CURRENT BANK (A CHOPS · B DRUMS · C PERFORM). EXTERNAL CLOCK: FLIP FOLLOWS YOUR DAW’S TEMPO AND START/STOP (SEND MIDI CLOCK TO A VIRTUAL PORT: IAC ON MAC, LOOPMIDI ON WINDOWS). IF CONNECT FAILS ON THIS PAGE, USE THE MIDI BRIDGE AND KEEP ITS WINDOW OPEN.</p>
+      <p class="note para">PADS MODE FOLLOWS THE CURRENT BANK (A CHOPS · B DRUMS · C PERFORM). CHROMATIC PLAYS THE SELECTED PAD ACROSS A MIDI KEYBOARD (C3 = 0 ST) WITH PITCH BEND. EXTERNAL CLOCK FOLLOWS YOUR DAW’S TEMPO AND START/STOP. IF CONNECT FAILS, USE THE MIDI BRIDGE.</p>
     </div>
 
     <!-- DISK -->
@@ -286,6 +272,29 @@ export function initUiPanel() {
         <span class="grow"></span><small class="note ebars-note"></small>
       </div>
       <p class="note para">PROJECTS ARE STORED IN THIS BROWSER (YOUTUBE’S SITE STORAGE). CLEARING YOUTUBE’S SITE DATA REMOVES THEM, SO EXPORT A PROJECT FILE AS A BACKUP. CLEAR SAMPLES BEFORE RELEASING MUSIC THAT USES THEM.</p>
+    </div>
+    </div>
+    <div class="col-pads">
+      <div class="row perform pro compact">
+        <button class="k sm bank" data-bank="A">${LED}A · CHOPS</button>
+        <button class="k sm bank" data-bank="B">${LED}B · DRUMS</button>
+        <button class="k sm bank" data-bank="C" title="Pads 1-9 mute tracks (Shift = solo), 12 tape stop, 13-16 stutter">${LED}C · PERFORM</button>
+        <span class="grow"></span>
+        <button class="k sm lv" title="Spread the selected pad over all 16 pads">${LED}16 LEVELS</button>
+        <select class="lcdsel lv-p" aria-label="16 Levels parameter"><option value="tune">TUNE</option><option value="vol">VOLUME</option><option value="cutoff">FILTER</option><option value="decay">DECAY</option></select>
+      </div>
+      <div class="row perform pro">
+        <button class="k sm nr" title="Hold a pad to retrigger it in time">${LED}NOTE REPEAT</button>
+        <select class="lcdsel nr-r" aria-label="Note repeat rate">${opts(NR_OPTS)}</select>
+      </div>
+      <div class="row">
+        <span class="lbl">CHOP</span><span class="grow"></span>
+        <button class="k sm chop-hit">AUTO CHOP</button><button class="k sm chop-8">÷8</button><button class="k sm chop-16">÷16</button><button class="k sm chop-clr">CLEAR</button>
+      </div>
+      <div class="pads main-pads"></div>
+      <div class="row drag-row"><span class="lbl" title="Drag a chip onto a track in FL Studio, Ableton, Logic… Click = download">DRAG TO DAW</span><div class="drag-chips drag-sample"></div></div>
+      <small class="note">KEYS 1234 / QWER / ASDF / ZXCV · SHIFT = SOFT HIT<span class="pro"> · ←/→ NUDGE CHOP · ALT+←/→ END</span></small>
+    </div>
     </div>
   </section>`;
 }

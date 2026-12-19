@@ -1,7 +1,7 @@
 import { NPADS, clamp } from './config';
 import { LEARN, S } from './state';
 import { stopBeat, toggleBeat } from './sequencer';
-import { padDown, padUp } from './live';
+import { padDown, padDownChromatic, padUp } from './live';
 import { setBpm } from './kit';
 import { $, $$, escapeHtml, shadow } from './ui/panel';
 import { lcdMsg, toast } from './ui/updaters';
@@ -15,7 +15,7 @@ export const midiPrefs = {
   get: (): Promise<any> => new Promise((res) => { try { chrome.storage.local.get('crateMidi', (v) => res((v && v.crateMidi) || {})); } catch (e) { res({}); } }),
   set: (o) => { try { chrome.storage.local.set({ crateMidi: o }); } catch (e) { /* noop */ } },
 };
-const saveMidi = () => { const m = S.midi; midiPrefs.set({ auto: !!m.auto, padNotes: m.padNotes, vel: m.vel, map: m.map, clock: m.clock }); };
+const saveMidi = () => { const m = S.midi; midiPrefs.set({ auto: !!m.auto, padNotes: m.padNotes, vel: m.vel, mode: m.mode, map: m.map, clock: m.clock }); };
 export async function connectMidi(quiet) {
   if (!navigator.requestMIDIAccess) { if (!quiet) toast('This browser has no Web MIDI. Use Chrome, Edge or Brave.'); return; }
   try {
@@ -65,6 +65,16 @@ export function onMidi(data, ts, viaBridge) {
   if (type === 0x90 && d2 > 0) { S.midi.last = `NOTE ${nn(d1)} VEL ${d2}`; noteOn(d1, d2); }
   else if (type === 0x80 || type === 0x90) noteOff(d1);
   else if (type === 0xb0) { S.midi.last = `CC ${d1} = ${d2}`; ccIn(d1, d2); }
+  else if (type === 0xe0) {
+    const val = (((d2 << 7) | d1) - 8192) / 8192; // -1..+1 (±2 semitones)
+    S.midi.pitchBend = Math.abs(val) < 0.01 ? 0 : val;
+    S.midi.last = `BEND ${S.midi.pitchBend >= 0 ? '+' : ''}${(S.midi.pitchBend * 2).toFixed(1)}ST`;
+    if (S.ctx) {
+      const cents = S.midi.pitchBend * 200;
+      const now = S.ctx.currentTime;
+      Object.values(S.live.v.choke).forEach((list) => list.forEach((v) => v.setDetune?.(cents, now)));
+    }
+  }
   else return;
   const el = $('.midi-last');
   if (el) el.textContent = S.midi.last;
@@ -82,8 +92,13 @@ function noteOn(n, v) {
   }
   const id = S.midi.map['note:' + n];
   if (id && LEARN.has(id)) return LEARN.get(id).apply(1, 'on');
+  const vel = S.midi.vel === 'full' ? 1 : Math.max(0.12, Math.pow(v / 127, 0.8));
+  if (S.midi.mode === 'chromatic') {
+    padDownChromatic(n, vel, 'n' + n);
+    return;
+  }
   const i = S.midi.padNotes.indexOf(n);
-  if (i >= 0) padDown(i, S.midi.vel === 'full' ? 1 : Math.max(0.12, Math.pow(v / 127, 0.8)), 'n' + n);
+  if (i >= 0) padDown(i, vel, 'n' + n);
 }
 function noteOff(n) {
   const id = S.midi.map['note:' + n];
@@ -164,6 +179,7 @@ export function renderMidi() {
   $('.midi-status').innerHTML = `<span>${escapeHtml(status)}</span><span class="midi-last">${escapeHtml(m.last || '')}</span>`;
   $('.midi-connect').textContent = m.direct ? 'RECONNECT' : 'CONNECT MIDI';
   $$('.vel').forEach((b) => b.classList.toggle('on', b.dataset.vel === m.vel));
+  $$('.mmode').forEach((b) => b.classList.toggle('on', b.dataset.mmode === m.mode));
   $$('.clk').forEach((b) => b.classList.toggle('on', b.dataset.clk === m.clock));
   $('.pad-learn').classList.toggle('on', S.padLearn >= 0);
   $('.midi-learn').classList.toggle('on', !!S.learn);
@@ -220,6 +236,11 @@ export function initMidi() {
   });
   on('.pad-reset', 'click', () => { S.midi.padNotes = Array.from({ length: 16 }, (_, i) => 36 + i); saveMidi(); renderMidi(); toast('Pads mapped to notes C1–D#2 (36–51), the usual pad-controller default.'); });
   $$('.vel').forEach((b) => b.addEventListener('click', () => { S.midi.vel = b.dataset.vel; saveMidi(); renderMidi(); }));
+  $$('.mmode').forEach((b) => b.addEventListener('click', () => {
+    S.midi.mode = b.dataset.mmode;
+    saveMidi(); renderMidi();
+    toast(S.midi.mode === 'chromatic' ? 'MIDI CHROMATIC: play the selected pad across your MIDI keyboard (C3 = 0 st).' : 'MIDI PADS: notes C1–D#2 trigger pads 1–16.');
+  }));
   $$('.clk').forEach((b) => b.addEventListener('click', () => { S.midi.clock = b.dataset.clk; S.clockTicks = []; saveMidi(); renderMidi(); }));
   on('.midi-learn', 'click', toggleLearn);
   on('.learn-clear', 'click', () => { S.midi.map = {}; saveMidi(); renderMidi(); toast('All MIDI mappings cleared.'); });

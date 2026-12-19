@@ -8,6 +8,7 @@ export interface Level { p: string; x: number }
 export interface Voice {
   done: boolean;
   endAt?: number;
+  setDetune?(cents: number, t: number): void;
   release(t: number): void;
   kill(t: number): void;
 }

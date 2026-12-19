@@ -30,9 +30,9 @@ export const S = {
   },
   stems: { result: null, bufs: null, mute: {}, solo: {}, vol: { drums: 1, bass: 1, vocals: 1, music: 1 }, busy: false, preview: null, name: '' },
   projName: 'UNTITLED', audioLoaded: false, savedAudioVer: -1,
-  view: 'pill', tab: 'sample', pos2: null, active: false, pro: false, recorder: null, recorderType: '',
+  view: 'pill', tab: 'sample', pos2: null, active: false, pro: false, wide: false, recorder: null, recorderType: '',
   wview: [0, 1], snap: true, mute: {}, solo: {}, perfFilter: 0, perf: null,
-  midi: { direct: false, bridge: false, blocked: false, inputs: [], padNotes: Array.from({ length: 16 }, (_, i) => 36 + i), vel: 'on', map: {}, clock: 'int', last: '', auto: false },
+  midi: { direct: false, bridge: false, blocked: false, inputs: [], padNotes: Array.from({ length: 16 }, (_, i) => 36 + i), vel: 'on', mode: 'pads', pitchBend: 0, map: {}, clock: 'int', last: '', auto: false },
   learn: null, padLearn: -1, clockTicks: [],
   // caches and bookkeeping filled in as FLIP runs
   peaks: null, peaksFor: null, peaksKey: '', peakMax: 1, peakMaxFor: null, ovPeaks: null, ovFor: null,

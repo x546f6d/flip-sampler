@@ -335,7 +335,7 @@ export async function renderProjects() {
 }
 let pendingDel = { key: null, until: 0 };
 let prefTimer = 0;
-const savePrefs = () => { prefTimer = 0; prefs.set({ pos: S.pos2, view: S.view, tab: S.tab, pro: S.pro }); };
+const savePrefs = () => { prefTimer = 0; prefs.set({ pos: S.pos2, view: S.view, tab: S.tab, pro: S.pro, wide: S.wide }); };
 export function prefsSoon() {
   clearTimeout(prefTimer);
   prefTimer = setTimeout(savePrefs, 400);

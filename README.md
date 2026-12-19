@@ -21,7 +21,7 @@ Works in Chrome, Brave and Edge (any Chromium browser).
 ## How to use it
 
 FLIP opens in **simple mode**: just SAMPLE, BEAT and DISK with the essential controls. Press **PRO** in the
-top bar to show everything below (pad editing, stems, FX, keys, MIDI, live recording, song mode, perform FX).
+top bar to show everything below (pad editing, stems, FX, keys, MIDI, live recording, song mode, perform FX), and press **WIDE** for a 2-column MPC layout that keeps the 4×4 pads always visible on the right across every tab.
 
 Styled after the AKAI MPC 2000: a green LCD shows your sample and messages, eight
 navy mode keys switch pages, and the dark transport bar under them is always there:
@@ -31,9 +31,9 @@ navy mode keys switch pages, and the dark transport bar under them is always the
 or **Ctrl+Z / Ctrl+Shift+Z** (Cmd on Mac). Quick runs of edits, like dragging a knob, are one step.
 **SAVING** blinks on the LCD until a change is stored in the browser.
 
-**On the LCD**: scroll the mouse wheel to zoom, Shift+wheel (or a trackpad swipe) to scroll, click or drag
+**On the LCD**: drag-and-drop a local WAV/MP3/FLAC/OGG file straight onto the screen to slice it, scroll the mouse wheel to zoom, Shift+wheel (or a trackpad swipe) to scroll, click or drag
 the thin overview strip to jump around, and use − + SEL FIT under the screen. **SNAP** (on by default) puts
-every cut on a zero crossing so chops never click.
+every cut on a zero crossing so chops never click, and **← / →** nudges the active chop (`Shift` = larger step, `Alt` = end edge).
 
 **SAMPLE**
 - **CAPTURE** records the video; **LAST 15S** grabs what just played. Drag on the LCD to pick your part, **CROP** to zoom in.
@@ -89,8 +89,7 @@ and **SIDECHAIN** (the kick ducks the sample and/or keys, great for house). Choo
 
 **MIDI**
 - **CONNECT MIDI** once (the browser asks for permission); it reconnects by itself after that.
-- Pads: controller notes C1-D#2 (36-51) play pads 1-16, the default of most pad controllers. **LEARN PADS** maps
-  your own layout (hit pad 1, then 2, …). Velocity on, or FULL for maximum every hit. Pads follow the current bank.
+- **MODE — PADS / CHROMATIC**: in **PADS** mode, controller notes C1-D#2 (36-51) play pads 1-16 (default of most pad controllers) and **LEARN PADS** maps your own layout. In **CHROMATIC** mode, play the selected pad pitched across any MIDI keyboard (C3 = original pitch) with pitch wheel support. Velocity on, or FULL for maximum every hit.
 - **MIDI LEARN**: press it, click any knob, fader or button (they get a dashed outline), then move a knob or press
   a button on the controller. Mappings are listed with DEL buttons and are remembered.
 - **CLOCK: EXTERNAL** follows your DAW's tempo and start/stop (send MIDI clock to a virtual port: IAC on Mac,

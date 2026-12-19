@@ -29,8 +29,8 @@ export function setView(v) {
   }
   prefsSoon();
 }
-function placePanel() {
-  const w = panel.offsetWidth || 520;
+export function placePanel() {
+  const w = panel.offsetWidth || (S.wide ? 996 : 520);
   const h = panel.offsetHeight || 640;
   const pos = S.pos2 || { x: window.innerWidth - w - 24, y: 64 };
   pos.x = clamp(pos.x, 4, Math.max(4, window.innerWidth - w - 4));

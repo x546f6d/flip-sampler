@@ -147,14 +147,13 @@ function build(ctx) {
   let crackleSrc: AudioBufferSourceNode | null = null;
   let hissSrc: AudioBufferSourceNode | null = null;
   let lofiOn = false;
-  let noiseActive = false;
   const crackleAmt = G(0), hissAmt = G(0);
   const hissHP = ctx.createBiquadFilter(); hissHP.type = 'highpass'; hissHP.frequency.value = 2500;
   crackleAmt.connect(noiseGate);
   hissHP.connect(hissAmt); hissAmt.connect(noiseGate);
   noiseGate.connect(lofiOut);
   const ensureNoise = () => {
-    if (crackleSrc || !lofiOn || !noiseActive) return;
+    if (crackleSrc || !lofiOn) return;
     crackleSrc = ctx.createBufferSource(); crackleSrc.buffer = crackleBuffer(ctx); crackleSrc.loop = true;
     hissSrc = ctx.createBufferSource(); hissSrc.buffer = hissBuffer(ctx); hissSrc.loop = true;
     crackleSrc.connect(crackleAmt);
@@ -237,8 +236,7 @@ function build(ctx) {
   }
   // crackle/hiss only while something is playing (no constant noise while you browse)
   const noise = (active, stopAt?: number) => {
-    noiseActive = !!active;
-    if (noiseActive) ensureNoise();
+    if (active) ensureNoise();
     if (!live && active && stopAt != null) {
       noiseGate.gain.setValueAtTime(1, 0);
       noiseGate.gain.setValueAtTime(1, Math.max(0, stopAt - 0.01));

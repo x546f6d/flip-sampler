@@ -33,7 +33,11 @@ function syncReady(id: string) {
   const key = stamp(id);
   const have = cache.get(id);
   const ok = !!(have && have.key === key);
-  $$(`[data-drag="${id}"]`).forEach((b) => b.classList.toggle('ready', ok));
+  const warm = busy.has(key);
+  $$(`[data-drag="${id}"]`).forEach((b) => {
+    b.classList.toggle('ready', ok);
+    b.classList.toggle('warming', !ok && warm);
+  });
 }
 export function syncAllDragReady() {
   $$('.dchip[data-drag]').forEach((b) => syncReady(b.dataset.drag));
@@ -43,10 +47,10 @@ function prepare(id: string, make: Maker): Promise<Ready | null> {
   const key = stamp(id);
   const have = cache.get(id);
   if (have && have.key === key) { syncReady(id); return Promise.resolve(have); }
-  if (busy.has(key)) return busy.get(key);
+  if (busy.has(key)) { syncReady(id); return busy.get(key); }
   const job = make().then((f) => {
     busy.delete(key);
-    if (!f || stamp(id) !== key) return null;
+    if (!f || stamp(id) !== key) { syncReady(id); return null; }
     const old = cache.get(id);
     if (old) setTimeout(() => URL.revokeObjectURL(old.url), 60000); // a drop may still be reading it
     const blob = new Blob([f.data as BlobPart], { type: f.type });
@@ -54,8 +58,9 @@ function prepare(id: string, make: Maker): Promise<Ready | null> {
     cache.set(id, r);
     syncReady(id);
     return r;
-  }).catch((e) => { busy.delete(key); console.warn('[FLIP] drag render failed', e); return null; });
+  }).catch((e) => { busy.delete(key); syncReady(id); console.warn('[FLIP] drag render failed', e); return null; });
   busy.set(key, job);
+  syncReady(id);
   return job;
 }
 

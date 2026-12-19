@@ -1,6 +1,6 @@
 import { DSP, NPADS, clamp } from '../config';
 import { S } from '../state';
-import { snapshot } from '../capture';
+import { loadAudioFile, snapshot } from '../capture';
 import { processSoon } from '../process';
 import { padBounds } from '../voices';
 import { changed } from '../projects';
@@ -62,6 +62,58 @@ export function setWaveView(a, b) {
   drawWave();
 }
 export const zoomAt = (f, factor) => { const nw = vw() * factor; const a = f - ((f - S.wview[0]) * nw) / vw(); setWaveView(a, a + nw); };
+export function nudgeChop(dir: -1 | 1, coarse = false, endEdge = false) {
+  if (!S.src) return;
+  const len = S.src[0].length;
+  const dt = coarse ? 0.015 : 0.003; // 3 ms fine, 15 ms with Shift
+  const dfAbs = (dt * S.sr) / len;
+  const selSpan = Math.max(1e-6, S.sel[1] - S.sel[0]);
+  const dfSel = dfAbs / selSpan;
+  const minF = (0.02 * S.sr) / len;
+  const i = S.editPad;
+
+  if (!endEdge) {
+    if (i > 0 && i - 1 < S.markers.length) {
+      const mIdx = i - 1;
+      const lo = mIdx > 0 ? S.markers[mIdx - 1] + 0.002 : 0.002;
+      const hi = mIdx < S.markers.length - 1 ? S.markers[mIdx + 1] - 0.002 : 0.998;
+      if (lo > hi) return;
+      const next = clamp(S.markers[mIdx] + dir * dfSel, lo, hi);
+      if (Math.abs(next - S.markers[mIdx]) < 1e-7) return;
+      S.markers[mIdx] = next;
+      drawWave(); updateInfo(); renderPadPage(); changed();
+      toast(`PAD ${i + 1} START: ${(selF(next) * len / S.sr).toFixed(3)}S`);
+      return;
+    }
+    const abs = S.markers.map(selF);
+    const next = clamp(S.sel[0] + dir * dfAbs, 0, S.sel[1] - minF);
+    if (Math.abs(next - S.sel[0]) < 1e-7) return;
+    S.sel[0] = next;
+    S.markers = abs.filter((f) => f > S.sel[0] + 0.0005 && f < S.sel[1] - 0.0005).map(toSel);
+    drawWave(); updateInfo(); processSoon();
+    toast(`START: ${(next * len / S.sr).toFixed(3)}S`);
+    return;
+  }
+
+  if (i < S.markers.length) {
+    const lo = i > 0 ? S.markers[i - 1] + 0.002 : 0.002;
+    const hi = i < S.markers.length - 1 ? S.markers[i + 1] - 0.002 : 0.998;
+    if (lo > hi) return;
+    const next = clamp(S.markers[i] + dir * dfSel, lo, hi);
+    if (Math.abs(next - S.markers[i]) < 1e-7) return;
+    S.markers[i] = next;
+    drawWave(); updateInfo(); renderPadPage(); changed();
+    toast(`PAD ${i + 1} END: ${(selF(next) * len / S.sr).toFixed(3)}S`);
+    return;
+  }
+  const abs = S.markers.map(selF);
+  const next = clamp(S.sel[1] + dir * dfAbs, S.sel[0] + minF, 1);
+  if (Math.abs(next - S.sel[1]) < 1e-7) return;
+  S.sel[1] = next;
+  S.markers = abs.filter((f) => f > S.sel[0] + 0.0005 && f < S.sel[1] - 0.0005).map(toSel);
+  drawWave(); updateInfo(); processSoon();
+  toast(`END: ${(next * len / S.sr).toFixed(3)}S`);
+}
 export function drawWave() {
   if (S.view !== 'open') return;
   const { w, h, dpr } = sizeCv(canvas, 80);
@@ -170,6 +222,34 @@ export function initUiWave() {
   g2 = canvas.getContext('2d');
   ovc = $('.overview');
   g3 = ovc.getContext('2d');
+  // drag-and-drop local audio files straight onto the LCD screen
+  const screen = $('.lcd-screen');
+  if (screen) {
+    let depth = 0;
+    screen.addEventListener('dragenter', (e) => {
+      if (!e.dataTransfer?.types?.includes('Files')) return;
+      e.preventDefault();
+      depth++;
+      screen.classList.add('drop');
+    });
+    screen.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types?.includes('Files')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      screen.classList.add('drop');
+    });
+    screen.addEventListener('dragleave', () => {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) screen.classList.remove('drop');
+    });
+    screen.addEventListener('drop', (e) => {
+      e.preventDefault();
+      depth = 0;
+      screen.classList.remove('drop');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) loadAudioFile(file);
+    });
+  }
   // overview strip: click or drag to move the zoomed view
   ovc.addEventListener('pointerdown', (e) => {
     if (!S.src || e.button !== 0) return;
