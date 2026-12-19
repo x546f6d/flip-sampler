@@ -11,6 +11,7 @@ import { download, wavBytes } from './export';
 import { $, escapeHtml } from './ui/panel';
 import { renderPads } from './ui/pads';
 import { renderPadPage } from './ui/knobs';
+import { syncAllDragReady } from './ui/drag';
 import { renderGrid, renderGridLabels, renderKitChips, renderMutes, renderPatButtons, renderSong } from './ui/grid';
 import { renderStems } from './ui/stems';
 import { renderChordStrip, syncKeysControls, updateKeyDisplay } from './ui/keys';
@@ -147,6 +148,7 @@ function showSave() {
 }
 export function changed() {
   S.editVer++;
+  syncAllDragReady();
   noteChange();
   clearTimeout(autoTimer);
   autoTimer = setTimeout(() => { autoTimer = 0; autosave(); }, 1500);

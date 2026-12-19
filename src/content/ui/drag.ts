@@ -13,11 +13,17 @@ import { lcdMsg } from './updaters';
 interface Ready { key: string; url: string; blob: Blob; name: string; type: string }
 const cache = new Map<string, Ready>(); // chip id -> rendered file
 const busy = new Map<string, Promise<Ready | null>>();
+let stemRef: any = null;
+let stemVer = 0;
+function stemStamp() {
+  if (S.stems.result !== stemRef) { stemRef = S.stems.result; stemVer++; }
+  return stemVer;
+}
 const stamp = (id: string) => (
   id.startsWith('crate')
     ? `${id}|${S.exportFormat}`
     : id.startsWith('stem-')
-      ? `${id}|${S.stems.name}|${S.exportFormat}`
+      ? `${id}|${stemStamp()}|${S.exportFormat}`
       : id === 'editpad'
         ? `${id}|${S.editPad}|${S.editVer}|${S.srcVer}|${S.exportFormat}`
         : `${id}|${S.editVer}|${S.srcVer}|${S.kitVer}|${S.exportFormat}`
@@ -141,7 +147,8 @@ let shownStems = '';
 export function renderStemDragChips() {
   const el = $('.drag-stems');
   if (!el) return;
-  const sig = `${!!S.stems.result}|${S.stems.name}`;
+  const sv = stemStamp();
+  const sig = `${!!S.stems.result}|${sv}`;
   if (sig === shownStems) return;
   shownStems = sig;
   el.innerHTML = '';

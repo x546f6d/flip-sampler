@@ -1,7 +1,7 @@
 # FLIP Sampler
 
 A YouTube sampler inspired by the look of the AKAI MPC 2000. Play any video, grab the audio, chop it onto pads,
-pitch it, change its speed, put drums under it and export WAVs.
+pitch it, change its speed, put drums under it, drag straight into your DAW or export in multiple formats (WAV 16/24/32-bit float, AIFF 24-bit, FLAC, OGG Opus, MIDI).
 Works in Chrome, Brave and Edge (any Chromium browser).
 
 ## Install (about a minute)
@@ -42,8 +42,8 @@ every cut on a zero crossing so chops never click.
 - With VINYL off: **HQ** uses a smoother pitch/stretch engine (best on chords, pads and voices), and **KEEP VOICE**
   keeps a pitched vocal's natural character instead of chipmunk / giant; the **FORMANT** fader then moves the
   voice's character up or down on its own.
-- **DRAG TO DAW**: drag the SAMPLE chip or a pad number straight onto a track in FL Studio, Ableton, Logic…
-  (click a chip to download it instead). The BEAT page has BEAT, DRUMS, KEYS and KEYS MIDI chips.
+- **DRAG TO DAW**: drag the SAMPLE chip or a pad number straight onto a track in FL Studio, Ableton, Logic… without exporting
+  (click a chip to download it instead; chips show a green accent once ready). Drag chips are also available on **PAD** (current pad), **STEMS** (each split stem), **BEAT** (BEAT, DRUMS, KEYS, KEYS MIDI), **KEYS** (KEYS, KEYS MIDI), and **DISK → CRATE**.
 - **+ CRATE** keeps the selection (or, on PAD, the pad) in your crate on the DISK page.
 - **AUTO CHOP**, **÷8**, **÷16** chop onto 16 pads (pad 1 bottom-left). Keys: `1234 / QWER / ASDF / ZXCV`, Shift = soft hit.
 - **BANK A** = your chops, **BANK B** = the drum kit on pads 1-6, **BANK C** = perform: pads 1-9 mute tracks
@@ -103,9 +103,10 @@ and **SIDECHAIN** (the kick ducks the sample and/or keys, great for house). Choo
   **LOAD** as the sample, **→ DRUM ROW** to use it in the kit, drag it into a DAW, or DEL it.
 - Projects: **SAVE** by name, **LOAD**, **DEL**, **NEW**. Your session **autosaves** and comes back when you reopen the panel.
 - **EXPORT PROJECT FILE / IMPORT FILE** for backups or moving to another computer.
+- **FORMAT**: choose **WAV 16-bit**, **WAV 24-bit**, **WAV 32-bit float**, **AIFF 24-bit**, **FLAC lossless**, or **OGG Opus** — applies to both exports and Drag-to-DAW chips.
 - Exports: sample, chops (as they sound), stems, beat, **tracks** (every drum, chops, loop, keys and vinyl noise as
-  separate WAVs that line up in any DAW), drums, **MIDI pack** (the beat as MIDI with chops on C1 and up and drums
-  on General MIDI notes, plus all the WAVs), keys audio, keys MIDI, drum kit, raw, and **RESAMPLE** (bounce the
+  separate stems that line up in any DAW), drums, **MIDI pack** (the beat as MIDI with chops on C1 and up and drums
+  on General MIDI notes, plus all the audio files), keys audio, keys MIDI, drum kit, raw, and **RESAMPLE** (bounce the
   beat into a new sample).
 
 Shortcuts (after clicking on the panel): pad keys above, Space play/stop, P preview, Esc stop, Ctrl+Z / Ctrl+Shift+Z.
@@ -162,6 +163,7 @@ The code is TypeScript, bundled by esbuild into `dist/` (the folder you load in 
   - `ui/`: the panel's pages, knobs, grid, step lanes, drag-to-DAW, waveform, keyboard and window handling
 - `src/lib/`: the parts that don't touch the panel
   - `dsp.ts`: time-stretch (WSOLA and the HQ phase vocoder), formants, onsets, resampling, auto-chop, WAV / ZIP / MIDI writers
+  - `formats.ts`: multi-format audio encoding (WAV 16/24/32-bit float, AIFF 24-bit, FLAC lossless, OGG Opus)
   - `drums.ts`: the four synthesized kits and their grooves
   - `fx.ts`, `perf.ts`: the FX rack, and the performance FX (DJ filter, tape stop, stutter)
   - `keys.ts`: key / chord detection, the chord / melody / bass generator, synths
