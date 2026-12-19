@@ -6,6 +6,7 @@ import { resumeAudio, updateFx } from '../engine';
 import { addMark, autoGrab, grabLast, loadSample, normalizeSample, snapshot, toggleCapture } from '../capture';
 import { process, processSoon } from '../process';
 import { songOn, stopBeat, toggleBeat, touchPat } from '../sequencer';
+import { clearPadRec, loadPadRecAsSample, syncPadRecClick, togglePadRec, togglePadRecPreview } from '../padrec';
 import { setErasing } from '../live';
 import { applyGroove, bpmFromSample, fitSampleToBpm, setBars, setBpm, tapTempo } from '../kit';
 import { splitStems, toggleStemPreview, useStems } from '../stems';
@@ -117,6 +118,10 @@ export function initUiWire() {
     pat.events = []; touchPat(pat); renderGrid(); changed();
     toast(`Recorded pad hits cleared from pattern ${S.cur}. Ctrl+Z undoes.`);
   });
+  on('.pad-rec', 'click', togglePadRec);
+  on('.pad-rec-play', 'click', togglePadRecPreview);
+  on('.pad-rec-load', 'click', loadPadRecAsSample);
+  on('.pad-rec-clr', 'click', clearPadRec);
   on('.nv-p', 'change', (e) => { S.nv.param = e.target.value; syncPerform(); changed(); });
   on('.nv-val', 'input', (e) => { S.nv.val = +e.target.value; syncPerform(); });
   on('.nv-val', 'change', () => changed());
@@ -137,10 +142,16 @@ export function initUiWire() {
 
   // transport
   on('.t-play', 'click', toggleBeat);
-  on('.t-rec', 'click', () => { S.rec.armed = !S.rec.armed; if (S.rec.armed && S.playing) S.rec.take++; updateTransport(); if (S.rec.armed) toast(S.playing ? 'Recording: play the pads.' : 'REC armed. Press PLAY, then play the pads.'); });
+  on('.t-rec', 'click', () => {
+    S.rec.armed = !S.rec.armed;
+    if (S.rec.armed && S.playing) S.rec.take++;
+    updateTransport();
+    if (S.rec.armed) toast(S.playing ? 'Recording: play the pads.' : (S.loopSample ? 'REC armed (tip: turn LOOP SAMPLE off on BEAT to hear only your pads).' : 'REC armed. Press PLAY, then play the pads.'));
+  });
   on('.t-tap', 'click', tapTempo);
-  on('.t-bpm', 'change', (e) => { setBpm(+e.target.value); e.target.value = String(S.bpm); });
-  on('.t-click', 'click', () => { S.click = !S.click; updateTransport(); changed(); });
+  on('.t-bpm', 'change', (e) => { setBpm(+e.target.value); e.target.value = String(S.bpm); syncPadRecClick(); });
+  on('.t-click', 'click', () => { S.click = !S.click; updateTransport(); syncPadRecClick(); changed(); });
+  on('.t-crate', 'change', (e) => { S.clickRate = +e.target.value || 4; syncPadRecClick(); changed(); });
   on('.t-cnt', 'click', () => { S.countIn = !S.countIn; updateTransport(); changed(); toast(S.countIn ? '1-bar COUNT-IN on when recording.' : 'COUNT-IN off.'); });
   on('.t-song', 'click', () => {
     S.song.on = !S.song.on;

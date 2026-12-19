@@ -6,6 +6,7 @@ import { renderPads } from './pads';
 import { syncAllDragReady } from './drag';
 import { fxKnobs } from './knobs';
 import { renderPatButtons } from './grid';
+import { updatePadRecUI } from '../padrec';
 
 // ---------------- small updaters
 export function updateInfo() {
@@ -29,6 +30,8 @@ export function updateTransport() {
   $('.t-rec').classList.toggle('on', S.rec.armed);
   $('.t-rec').classList.toggle('blink', S.rec.armed && S.playing);
   $('.t-click').classList.toggle('on', S.click);
+  const cr = $('.t-crate');
+  if (cr) cr.value = String(S.clickRate || 4);
   const cnt = $('.t-cnt');
   if (cnt) cnt.classList.toggle('on', S.countIn);
   $('.t-song').classList.toggle('on', S.song.on);
@@ -111,6 +114,6 @@ export function syncPerform() {
 }
 
 export function initUiUpdaters() {
-  setInterval(() => { if (S.recording) updateCaptureUI(); }, 250);
+  setInterval(() => { if (S.recording) updateCaptureUI(); if (S.padRec.recording) updatePadRecUI(); }, 250);
   setInterval(() => { if (S.view !== 'hidden' && S.ctx) updateListenDot(); }, 700);
 }

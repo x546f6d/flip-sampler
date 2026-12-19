@@ -40,7 +40,7 @@ export function buildMix(ctx: BaseAudioContext, offline = false, noise = true, n
   };
   route();
   return {
-    master, fx, buses, route, perf, drumBus: buses.drums.g, sampleBus: buses.sample.g, keysBus: buses.keys.g,
+    master, output: clip, fx, buses, route, perf, drumBus: buses.drums.g, sampleBus: buses.sample.g, keysBus: buses.keys.g,
     duck: { sample: buses.sample.duck.gain, keys: buses.keys.duck.gain },
   };
 }

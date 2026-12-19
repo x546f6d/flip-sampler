@@ -22,11 +22,13 @@ function stemStamp() {
 const stamp = (id: string) => (
   id.startsWith('crate')
     ? `${id}|${S.exportFormat}`
-    : id.startsWith('stem-')
-      ? `${id}|${stemStamp()}|${S.exportFormat}`
-      : id === 'editpad'
-        ? `${id}|${S.editPad}|${S.editVer}|${S.srcVer}|${S.exportFormat}`
-        : `${id}|${S.editVer}|${S.srcVer}|${S.kitVer}|${S.exportFormat}`
+    : id === 'padrec'
+      ? `padrec|${S.padRec.ver}|${S.exportFormat}`
+      : id.startsWith('stem-')
+        ? `${id}|${stemStamp()}|${S.exportFormat}`
+        : id === 'editpad'
+          ? `${id}|${S.editPad}|${S.editVer}|${S.srcVer}|${S.exportFormat}`
+          : `${id}|${S.editVer}|${S.srcVer}|${S.kitVer}|${S.exportFormat}`
 );
 
 function syncReady(id: string) {
@@ -109,8 +111,9 @@ export function dragChip(label: string, id: string, make: Maker, title = '', emp
 const emptyMsg = (kind: string) =>
   kind === 'keys' || kind === 'midi' ? 'GENERATE KEYS FIRST.'
     : kind === 'stem' ? 'SPLIT STEMS FIRST.'
-      : kind === 'beat' || kind === 'drums' ? 'ADD A STEP OR SAMPLE FIRST.'
-        : 'SAMPLE SOMETHING FIRST.';
+      : kind === 'padrec' ? 'PRESS REC PADS FIRST.'
+        : kind === 'beat' || kind === 'drums' ? 'ADD A STEP OR SAMPLE FIRST.'
+          : 'SAMPLE SOMETHING FIRST.';
 const chip = (label: string, id: string, kind: string, i = 0, title = '') =>
   dragChip(label, id, () => renderFile(kind, i), title, emptyMsg(kind));
 
@@ -133,6 +136,21 @@ export function renderDragChips() {
   if (!S.procBuf) { el.innerHTML = '<small class="note">SAMPLE SOMETHING FIRST</small>'; return; }
   el.appendChild(chip('SAMPLE', 'sample', 'sample', 0, 'Drag the sample (pitch, speed, crunch, FX) straight into your DAW'));
   for (let i = 0; i < n; i++) el.appendChild(chip(String(i + 1), 'pad' + i, 'pad', i, `Drag pad ${i + 1} as it sounds straight into your DAW`));
+}
+
+let shownPadRec = '';
+export function renderPadRecDragChip() {
+  const el = $('.padrec-drag');
+  if (!el) return;
+  const has = !!S.padRec.ch;
+  const sig = `${has}|${S.padRec.ver}`;
+  if (sig === shownPadRec) return;
+  shownPadRec = sig;
+  el.innerHTML = '';
+  if (has) {
+    el.appendChild(chip('PAD REC', 'padrec', 'padrec', 0, 'Drag your live pad audio recording straight into your DAW, or click to download'));
+  }
+  el.appendChild(chip('BEAT', 'beat-deck', 'beat', 0, 'Drag your full beat (recorded pads + drums) straight into your DAW, or click to download'));
 }
 
 let shownPad = '';

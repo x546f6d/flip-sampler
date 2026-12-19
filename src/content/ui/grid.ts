@@ -52,6 +52,12 @@ export function renderGrid() {
   renderSwing();
   $$('.pageb').forEach((b) => { const p = +b.dataset.page; b.disabled = p >= pat.bars; b.classList.toggle('sel', p === S.gridPage); });
   $('.pages').hidden = pat.bars < 2;
+  const cr = $('.clr-rec');
+  if (cr) {
+    const n = pat.events.length;
+    cr.textContent = n ? `CLR REC (${n})` : 'CLR REC';
+    cr.classList.toggle('has-rec', n > 0);
+  }
   renderLane();
 }
 export function renderGridLabels() { labelEls.forEach((l, i) => (l.textContent = (S.labels[i] || '').toUpperCase())); renderLane(); }

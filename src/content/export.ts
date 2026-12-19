@@ -123,6 +123,7 @@ export async function renderFile(kind: string, i = 0): Promise<{ data: BlobPart;
     const nm = STEMS.NAMES[i];
     return S.stems.result && nm && S.stems.result[nm] ? audio(S.stems.result[nm], `${slug(S.stems.name)}_${nm}`) : null;
   }
+  if (kind === 'padrec') return S.padRec.ch ? audio(S.padRec.ch, `${tag()}_pads_${bpm}bpm`) : null;
   if (kind === 'beat') return audio(await renderBeat(exportSteps(), ALL), `FLIP_beat_${bpm}bpm_${lengthLabel()}`);
   if (kind === 'drums') return audio(await renderBeat(exportSteps(), { drums: true, mutes: true }), `FLIP_drums_${bpm}bpm_${lengthLabel()}`);
   if (!S.keys.result) return null;

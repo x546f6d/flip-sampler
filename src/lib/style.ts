@@ -55,6 +55,9 @@ header{display:flex;align-items:center;gap:12px;padding:10px 14px 8px;cursor:gra
 .nv-row .nv-val{flex:1;min-width:60px;height:18px}
 .nv-row .nv-v{font-style:normal;min-width:44px;text-align:right;padding:2px 4px;font-size:9px}
 .hold-erase.on{background:#ff3b24;color:#fff;border-color:#7d1f16;box-shadow:0 0 8px rgba(255,59,36,.7)}
+.clr-rec.has-rec{background:linear-gradient(#f6d27a,#e0ae3e);border-color:#8a6418;color:#2b1f05}
+.padrec-row{flex-wrap:nowrap}
+.padrec-drag{display:flex;align-items:center;gap:4px}
 @keyframes warmPulse{50%{filter:brightness(1.09);opacity:.78}}
 .lanes-row .laneb.sel{background:linear-gradient(#f2c14e,#d9a72f);border-color:#9a7418}
 .lane{display:grid;grid-template-columns:54px repeat(16,1fr) 26px 16px 16px;gap:3px;height:52px;padding:4px 8px;margin-bottom:8px;background:#3b3a37;border-radius:6px;cursor:ns-resize;touch-action:none;user-select:none}
@@ -92,11 +95,14 @@ header{display:flex;align-items:center;gap:12px;padding:10px 14px 8px;cursor:gra
 .modes button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:5px 0 6px;border-radius:3px;
   background:linear-gradient(#45597a,var(--navy));color:#eef0f4;border:1px solid #1f2a3a;border-bottom-width:3px;font-weight:800;font-size:8.5px;letter-spacing:.05em}
 .modes button:active{transform:translateY(1px);border-bottom-width:2px}
-.transport{display:flex;align-items:center;gap:5px;margin:8px 14px 0;padding:7px 8px;background:#3b3a37;border-radius:5px;box-shadow:inset 0 2px 4px rgba(0,0,0,.5)}
+.transport{display:flex;align-items:center;gap:4px;margin:8px 14px 0;padding:6px 7px;background:#3b3a37;border-radius:5px;box-shadow:inset 0 2px 4px rgba(0,0,0,.5)}
 .transport .lbl{color:#d8d4ca}
-.t-bpm{width:58px;text-align:center;font-size:12px;-moz-appearance:textfield}
+.transport .k{padding:6px 7px;font-size:9.5px;gap:4px}
+.transport .k.sm{padding:5px 6px;font-size:8.5px}
+.t-bpm{width:48px;text-align:center;font-size:11px;padding:3px 4px;-moz-appearance:textfield}
 .t-bpm::-webkit-inner-spin-button{display:none}
-.t-pos{min-width:50px;text-align:center;padding:4px 4px}
+.t-crate{padding:3px 2px;font-size:9px}
+.t-pos{min-width:44px;text-align:center;padding:4px 4px}
 .page{padding:10px 14px 14px;display:flex;flex-direction:column;gap:9px}
 .row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .row.tight{gap:10px}

@@ -114,7 +114,7 @@ await section('boot', async () => {
   await wait(300);
   const modes = () => root$((r) => [...r.querySelectorAll('.modes button')].filter((b) => b.offsetParent).map((b) => b.dataset.tab).join(','));
   check('opens in simple mode: sample, beat, disk', (await modes()) === 'sample,beat,disk');
-  check('simple mode hides pro controls', await root$((r) => !r.querySelector('.t-song').offsetParent && !r.querySelector('.rate').offsetParent && !r.querySelector('.perform').offsetParent && !!r.querySelector('.t-rec').offsetParent && !!r.querySelector('.t-click').offsetParent && !!r.querySelector('.clr-rec').offsetParent && !!r.querySelector('.sreset').offsetParent));
+  check('simple mode hides pro controls', await root$((r) => !r.querySelector('.t-song').offsetParent && !r.querySelector('.rate').offsetParent && !r.querySelector('.perform').offsetParent && !r.querySelector('.patb').offsetParent && !!r.querySelector('.t-rec').offsetParent && !!r.querySelector('.t-click').offsetParent && !!r.querySelector('.t-crate').offsetParent && !!r.querySelector('.clr-rec').offsetParent && !!r.querySelector('.pad-rec').offsetParent && !!r.querySelector('.sreset').offsetParent));
   await click('.pro-btn');
   check('PRO shows all 8 modes', (await modes()).split(',').length === 8);
   check('audio engine started when opened', await st('!!S.ctx'));
@@ -1395,7 +1395,7 @@ await section('formats & layout', async () => {
 
   await tab('beat');
   const bKits = await oneLine('.page[data-page=beat] .kits');
-  const bPat = await oneLine('.page[data-page=beat] .row.pro.compact');
+  const bPat = await oneLine('.page[data-page=beat] .pat-row');
   check('BEAT kits row fits on one line', bKits.ok, `spread ${bKits.spread}px`);
   check('BEAT pattern row fits on one line', bPat.ok, `spread ${bPat.spread}px`);
   await tab('sample');
@@ -1625,32 +1625,75 @@ await section('mpc 2000 features', async () => {
   check('Smart 2B auto-grab frames a 2-bar loop & keeps manual TAP', ag.bars === 2 && ag.bpm >= 50 && ag.bpm <= 200 && ag.sel[1] > ag.sel[0] && tapVisible, `${ag.bpm} BPM, sel ${ag.sel.map((x) => x.toFixed(2)).join('..')}`);
   await S(() => document.querySelector('video').pause());
 
-  // 9. Sample RESET, Pad Deck CLR REC, and CLICK volume slider
+  // 9. Sample RESET, live CLR REC (N) counter, CLICK volume & metronome division (1/4, 1/8, 1/2)
   await tab('sample');
-  await S(() => { const S = window.__crate; S.pitch = -5; S.filter = 50; S.reverse = true; S.patterns.A.events = [{ t: 0, k: 'chop', i: 0, v: 1, take: 1 }]; });
+  await S(() => { const S = window.__crate; S.pitch = -5; S.filter = 50; S.reverse = true; S.patterns.A.events = []; });
   await click('.sreset');
   await processed();
   check('SAMPLE RESET resets pitch, filter, reverse & selection', await st('S.pitch === 0 && S.filter === 100 && !S.reverse && S.sel[0] === 0 && S.sel[1] === 1'));
+  await click('.t-rec'); await click('.t-play'); await wait(80);
+  await page.keyboard.down('KeyZ'); await wait(60); await page.keyboard.up('KeyZ');
+  await page.keyboard.down('KeyX'); await wait(60); await page.keyboard.up('KeyX');
+  await click('.t-play'); await click('.t-rec');
+  const crBefore = await root$((r) => ({ txt: r.querySelector('.clr-rec').textContent, hi: r.querySelector('.clr-rec').classList.contains('has-rec') }));
   await click('.clr-rec');
-  check('PAD DECK CLR REC clears recorded pad hits', (await st('S.patterns.A.events.length')) === 0);
+  const crAfter = await root$((r) => ({ txt: r.querySelector('.clr-rec').textContent, hi: r.querySelector('.clr-rec').classList.contains('has-rec') }));
+  check('PAD DECK CLR REC shows live hit count and clears recorded hits', /^CLR REC \(\d+\)$/.test(crBefore.txt) && crBefore.hi && crAfter.txt === 'CLR REC' && !crAfter.hi && (await st('S.patterns.A.events.length')) === 0, `${crBefore.txt} → ${crAfter.txt}`);
   await tab('beat');
   await setRange('cvol', 1.4);
   check('CLICK volume slider updates metronome level', near(await st('S.clickVol'), 1.4, 0.02));
   await setRange('cvol', 1.0);
+  await root$((r) => { const s = r.querySelector('.t-crate'); s.value = '2'; s.dispatchEvent(new Event('change')); });
+  const rate8 = await st('S.clickRate');
+  await root$((r) => { const s = r.querySelector('.t-crate'); s.value = '4'; s.dispatchEvent(new Event('change')); });
+  check('Metronome note division selector switches between 1/4, 1/8 & 1/2', rate8 === 2 && (await st('S.clickRate')) === 4, `1/8=${rate8}, 1/4=${await st('S.clickRate')}`);
   await tab('sample');
 
-  // 10. New compact rows stay single-line
+  // 10. Live REC PADS audio recording, standalone click, drag chip & CLEAR
+  await click('.chop-8');
+  await wait(80);
+  await click('.t-click'); // turn on 1/4 metronome while stopped
+  await click('.pad-rec');
+  await wait(120);
+  await page.keyboard.down('KeyZ'); await wait(220); await page.keyboard.up('KeyZ');
+  await page.keyboard.down('KeyX'); await wait(220); await page.keyboard.up('KeyX');
+  await wait(120);
+  await click('.pad-rec'); // stop recording
+  await click('.t-click'); // turn metronome back off
+  await wait(80);
+  const prDur = await st('S.padRec.buf ? S.padRec.buf.duration : 0');
+  await H.locator('[data-drag=padrec]').hover();
+  await H.locator('[data-drag=padrec].ready').waitFor({ timeout: 10000 });
+  const prDrag = await root$((r) => {
+    const b = r.querySelector('[data-drag=padrec]');
+    const dt = new DataTransfer();
+    const ev = new DragEvent('dragstart', { dataTransfer: dt, bubbles: true, cancelable: true });
+    b.dispatchEvent(ev);
+    return { prevented: ev.defaultPrevented, url: dt.getData('DownloadURL') };
+  });
+  const rPadRec = await root$((r) => {
+    const row = r.querySelector('.col-pads .padrec-row');
+    const kids = [...row.children].filter((el) => el.offsetParent && !el.classList.contains('grow'));
+    const ys = kids.map((el) => { const rc = el.getBoundingClientRect(); return rc.top + rc.height / 2; });
+    return { ok: Math.max(...ys) - Math.min(...ys) <= 8, spread: Math.round(Math.max(...ys) - Math.min(...ys)) };
+  });
+  await click('.pad-rec-clr');
+  const prCleared = await st('!S.padRec.buf && !S.padRec.ch');
+  check('REC PADS records live pad audio into draggable WAV chip & CLEAR wipes it', prDur > 0.15 && !prDrag.prevented && /^audio\/wav:.+_pads_\d+bpm\.wav:blob:/.test(prDrag.url) && prCleared, `dur=${prDur.toFixed(2)}s`);
+
+  // 11. New compact rows stay single-line
   const oneLine2 = (sel) => root$((r, s) => {
     const row = r.querySelector(s);
     const kids = [...row.children].filter((el) => el.offsetParent && !el.classList.contains('grow'));
     const ys = kids.map((el) => { const rc = el.getBoundingClientRect(); return rc.top + rc.height / 2; });
     return { ok: Math.max(...ys) - Math.min(...ys) <= 8, spread: Math.round(Math.max(...ys) - Math.min(...ys)) };
   }, sel);
+  const rTrans = await oneLine2('.transport');
   const rCap = await oneLine2('.page[data-page=sample] .row.compact');
   const rNr = await oneLine2('.col-pads .row.perform.pro.compact:nth-of-type(2)');
   const rNv = await oneLine2('.col-pads .nv-row');
   const rChop = await oneLine2('.col-pads .chop-row');
-  check('new SAMPLE & PAD DECK rows fit cleanly on one line', rCap.ok && rNr.ok && rNv.ok && rChop.ok, `cap:${rCap.spread} nr:${rNr.spread} nv:${rNv.spread} chop:${rChop.spread}`);
+  check('new SAMPLE, TRANSPORT & PAD DECK rows fit cleanly on one line', rTrans.ok && rCap.ok && rNr.ok && rNv.ok && rChop.ok && rPadRec.ok, `tr:${rTrans.spread} cap:${rCap.spread} nr:${rNr.spread} nv:${rNv.spread} chop:${rChop.spread} rec:${rPadRec.spread}`);
 });
 
 await section('errors', async () => {

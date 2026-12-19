@@ -22,6 +22,7 @@ import { renderMidi } from './midi';
 import { noteChange, resetHistory } from './history';
 import { renderGroove } from './groove';
 import { perfKnob, renderPerfButtons } from './ui/perform';
+import { stopPadRec, stopPadRecPreview, updatePadRecUI } from './padrec';
 
 // ================================================================ projects (save / load / autosave)
 export function snapshotState(): Record<string, any> {
@@ -32,7 +33,7 @@ export function snapshotState(): Record<string, any> {
     sel: S.sel, markers: S.markers, pitch: S.pitch, speed: S.speed, link: S.link, reverse: S.reverse, filter: S.filter,
     rate: S.rate, bits: S.bits, loopSample: S.loopSample, loopBars: S.loopBars, drumVol: S.drumVol, sampleVol: S.sampleVol,
     keysVol: S.keysVol, clickVol: S.clickVol, fx: S.fx, mute: S.mute, solo: S.solo, snap: S.snap, exportBars: S.exportBars, exportFormat: S.exportFormat, patternEdited: S.patternEdited, bank: S.bank, levels: S.levels, nr: S.nr, fullLevel: S.fullLevel, nv: S.nv,
-    rec: { q: S.rec.q }, click: S.click, countIn: S.countIn, grooveOn: S.grooveOn, groove: S.groove, hq: S.hq, formant: S.formant, formantShift: S.formantShift,
+    rec: { q: S.rec.q }, click: S.click, clickRate: S.clickRate, countIn: S.countIn, grooveOn: S.grooveOn, groove: S.groove, hq: S.hq, formant: S.formant, formantShift: S.formantShift,
     keys: {
       style: S.keys.style, source: S.keys.source, bars: S.keys.bars, keyOverride: S.keys.keyOverride, layers: S.keys.layers,
       sounds: S.keys.sounds, tune: S.keys.tune, savedKey: S.keys.savedKey || null,
@@ -50,7 +51,7 @@ function snapshotAudio() {
 export function applyState(st) {
   if (!st) return;
   const pick = ['bpm', 'swing', 'humanize', 'cur', 'sel', 'markers', 'pitch', 'speed', 'link', 'reverse', 'filter', 'rate', 'bits',
-    'loopSample', 'loopBars', 'drumVol', 'sampleVol', 'keysVol', 'clickVol', 'exportBars', 'patternEdited', 'bank', 'click', 'countIn', 'fullLevel', 'mute', 'solo', 'snap', 'grooveOn', 'groove', 'hq', 'formant', 'formantShift'];
+    'loopSample', 'loopBars', 'drumVol', 'sampleVol', 'keysVol', 'clickVol', 'exportBars', 'patternEdited', 'bank', 'click', 'clickRate', 'countIn', 'fullLevel', 'mute', 'solo', 'snap', 'grooveOn', 'groove', 'hq', 'formant', 'formantShift'];
   pick.forEach((k) => { if (st[k] !== undefined) S[k] = clone(st[k]); });
   if (st.nv) S.nv = { param: st.nv.param || 'off', val: Number(st.nv.val) || 0 };
   if (st.exportFormat !== undefined) S.exportFormat = FORMATS.formatInfo(st.exportFormat).id;
@@ -129,7 +130,7 @@ async function applyAudio(a) {
 export function renderAll() {
   renderMutes(); renderMidi(); perfKnob.render(); renderPerfButtons(); $('.snap').classList.toggle('on', S.snap);
   renderKitChips(); renderGridLabels(); renderPatButtons(); renderGrid(); renderPads(); renderPadPage(); renderSong();
-  syncSampleControls(); syncBeatControls(); syncFxControls(); syncKeysControls(); syncPerform(); updateTransport(); renderStems();
+  syncSampleControls(); syncBeatControls(); syncFxControls(); syncKeysControls(); syncPerform(); updateTransport(); updatePadRecUI(); renderStems();
   renderChordStrip(); updateKeyDisplay(); updateInfo(); drawWave(); renderGroove();
   $('.proj-name').value = S.projName;
   updateFx();
@@ -225,6 +226,7 @@ async function loadProject(key) {
 export async function newProject() {
   sessionGen++; S.audioLoaded = true;
   if (S.playing) stopBeat();
+  stopPadRec(); stopPadRecPreview(); S.padRec.buf = null; S.padRec.ch = null; S.padRec.ver++;
   stopPreview(); stopStemPreview(); stopCratePreview();
   S.wview = [0, 1];
   const wasCustom = S.kitId === 'custom';

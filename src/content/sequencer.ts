@@ -12,6 +12,7 @@ import { flashPad } from './ui/pads';
 import { renderPatButtons, showPosition } from './ui/grid';
 import { updateTransport } from './ui/updaters';
 import { animate, stopPreview } from './ui/preview';
+import { syncPadRecClick } from './padrec';
 
 // ================================================================ sequencer
 export const stepDur = () => 60 / S.bpm / 4;
@@ -151,7 +152,7 @@ export function scheduleStep(tgt: Target, gpos: number, t: number, opts: StepOpt
         }
       }
     }
-    if (live && S.click && S.playing && gpos % 4 === 0) click(t, gpos % 16 === 0);
+    if (live && S.click && S.playing && gpos % (S.clickRate || 4) === 0) click(t, gpos % 16 === 0);
   }
   // note repeat: retrigger held pads on the grid
   if (live && S.nr.on && S.held.size) {
@@ -236,6 +237,7 @@ export async function toggleBeat() {
     stopPreview(); stopStemPreview();
     S.freeRun = false;
     S.playing = true;
+    syncPadRecClick();
     if (S.rec.armed) S.rec.take++;
     startClock(false);
     updateTransport(); updateNoise();
@@ -256,6 +258,7 @@ export function stopBeat() {
   S.live.v.choke = {};
   showPosition(null, -1);
   updateTransport(); updateNoise();
+  syncPadRecClick();
   if ([...S.held.values()].some((h) => !h.perf) && S.nr.on) startFreeRun();
 }
 export function startFreeRun() { if (S.playing || S.freeRun) return; S.freeRun = true; startClock(true); }

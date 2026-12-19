@@ -72,7 +72,8 @@ export function initUiPanel() {
       <button class="k red t-rec" title="Arm recording: pad hits while playing are recorded into the pattern">${LED}REC</button>
       <button class="k sm t-tap" title="Tap 4 times to set the tempo">TAP</button>
       <input type="number" class="lcdbox t-bpm" min="50" max="200" step="0.1" title="BPM"><span class="lbl">BPM</span>
-      <button class="k sm t-click" title="Metronome">${LED}CLICK</button>
+      <button class="k sm t-click" title="Metronome (ticks during PLAY and during REC PADS)">${LED}CLICK</button>
+      <select class="lcdsel t-crate" aria-label="Metronome note division" title="Metronome note division: 1/4 = quarter note, 1/8 = eighth note, 1/2 = half note"><option value="4">1/4</option><option value="2">1/8</option><option value="8">1/2</option></select>
       <button class="k sm t-song pro" title="Play the song chain instead of one pattern">${LED}SONG</button>
       <span class="grow"></span>
       <span class="lcdbox t-pos">A 1.1</span>
@@ -169,13 +170,13 @@ export function initUiPanel() {
         <label class="mini"><span class="lbl">HUMANIZE <em class="hum-v"></em></span><input type="range" class="hum" aria-label="Humanize" min="0" max="30" step="1"></label>
       </div>
       <div class="row kits"></div>
-      <div class="row pro compact">
-        <span class="lbl">PATTERN</span>${PATS.map((p) => `<button class="k sm patb" data-pat="${p}">${LED}${p}</button>`).join('')}
+      <div class="row compact pat-row">
+        <span class="lbl pro">PATTERN</span>${PATS.map((p) => `<button class="k sm patb pro" data-pat="${p}">${LED}${p}</button>`).join('')}
         <span class="lbl">BARS</span>${[1, 2, 4, 8].map((b) => `<button class="k xs barsb" data-bars="${b}">${b}</button>`).join('')}
         <span class="grow"></span>
-        <select class="lcdsel copyto" aria-label="Copy pattern to"><option value="">COPY TO…</option>${PATS.map((p) => `<option value="${p}">PATTERN ${p}</option>`).join('')}</select>
+        <select class="lcdsel copyto pro" aria-label="Copy pattern to"><option value="">COPY TO…</option>${PATS.map((p) => `<option value="${p}">PATTERN ${p}</option>`).join('')}</select>
       </div>
-      <div class="row pages pro"><span class="lbl">SHOWING BAR</span>${[0, 1, 2, 3, 4, 5, 6, 7].map((b) => `<button class="k xs pageb" data-page="${b}">${b + 1}</button>`).join('')}</div>
+      <div class="row pages"><span class="lbl">SHOWING BAR</span>${[0, 1, 2, 3, 4, 5, 6, 7].map((b) => `<button class="k xs pageb" data-page="${b}">${b + 1}</button>`).join('')}</div>
       <div class="grid"></div>
       <div class="row lanes-row pro"><span class="lbl">STEP</span>${[['vel', 'VELOCITY'], ['prob', 'CHANCE'], ['roll', 'ROLL'], ['nudge', 'NUDGE']].map(([k, l]) => `<button class="k xs laneb" data-lane="${k}">${l}</button>`).join('')}
         <select class="lcdsel lane-track" aria-label="Track for the step lane"></select></div>
@@ -315,6 +316,14 @@ export function initUiPanel() {
         <button class="k xs clr-rec" title="Clear all recorded pad hits in this pattern (undoable with Ctrl+Z)">CLR REC</button>
       </div>
       <div class="pads main-pads"></div>
+      <div class="row compact padrec-row">
+        <button class="k xs red pad-rec" title="Record live audio of the pads you play (no metronome bleed). Press again to stop.">${LED}REC PADS</button>
+        <button class="k xs pad-rec-play" title="Play / stop your recorded pad audio" disabled>▶ PLAY</button>
+        <button class="k xs pad-rec-load" title="Load your recorded pad audio into the green LCD as a new sample" disabled>→ SAMPLE</button>
+        <button class="k xs pad-rec-clr" title="Clear recorded pad audio" disabled>CLEAR</button>
+        <span class="grow"></span>
+        <span class="padrec-drag"></span>
+      </div>
       <div class="row drag-row"><span class="lbl" title="Drag a chip onto a track in FL Studio, Ableton, Logic… Click = download">DRAG TO DAW</span><div class="drag-chips drag-sample"></div></div>
       <small class="note">KEYS 1234 / QWER / ASDF / ZXCV · SHIFT = SOFT HIT<span class="pro"> · ←/→ NUDGE CHOP · ALT+←/→ END</span></small>
     </div>
