@@ -8,8 +8,9 @@ import KEYS from '../lib/keys';
 import STEMS from '../lib/stems';
 import DISK from '../lib/disk';
 import PERF from '../lib/perf';
+import FORMATS from '../lib/formats';
 
-export { DSP, DR, FX, KEYS, STEMS, DISK, PERF };
+export { DSP, DR, FX, KEYS, STEMS, DISK, PERF, FORMATS };
 export const ROWS = DR.ROWS;
 export const RING_SECONDS = 15;
 export const MAX_REC_SECONDS = 180;

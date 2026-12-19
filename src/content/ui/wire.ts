@@ -201,6 +201,7 @@ export function initUiWire() {
   on('.proj-file', 'change', (e) => { if (e.target.files[0]) importProjectFile(e.target.files[0]); e.target.value = ''; });
   on('.proj-name', 'change', (e) => { S.projName = e.target.value.trim() || 'UNTITLED'; changed(); });
   on('.ebars', 'change', (e) => { S.exportBars = +e.target.value; changed(); });
+  on('.efmt', 'change', (e) => { S.exportFormat = e.target.value; syncBeatControls(); changed(); });
   $$('.exp').forEach((b) => b.addEventListener('click', async () => {
     if (b.classList.contains('working')) return;
     b.classList.add('working');

@@ -1,4 +1,5 @@
 import type { Target } from './types';
+import type { ExportFormat } from '../lib/formats';
 import { DR, FX, NPADS, PAD_DEF, PATS, clone, makePattern } from './config';
 
 // ================================================================ state
@@ -20,7 +21,7 @@ export const S = {
   rec: { armed: false, q: 3, take: 0 }, held: new Map(), click: false, taps: [],
   bpm: 90, swing: 58, humanize: 3, playing: false, freeRun: false, timer: null, nextTime: 0, pos: 0, anchor: { time: 0, pos: 0 },
   loopSample: false, loopBars: 2, drumVol: 0.9, sampleVol: 0.9, keysVol: 0.8,
-  exportBars: 4,
+  exportBars: 4, exportFormat: 'wav16' as ExportFormat,
   fx: clone(FX.DEFAULTS),
   keys: {
     style: 'auto', source: 'sample', bars: 4, keyOverride: 'auto', tune: 0,

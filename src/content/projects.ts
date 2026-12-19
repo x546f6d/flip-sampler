@@ -1,4 +1,4 @@
-import { DISK, DR, DSP, FX, MAXSTEPS, NPADS, PAD_DEF, PATS, ROWS, clone, makePattern, prefs, slug } from './config';
+import { DISK, DR, DSP, FORMATS, FX, MAXSTEPS, NPADS, PAD_DEF, PATS, ROWS, clone, makePattern, prefs, slug } from './config';
 import { S } from './state';
 import { initAudio, resumeAudio, updateFx } from './engine';
 import { loadSample } from './capture';
@@ -30,7 +30,7 @@ export function snapshotState(): Record<string, any> {
     kitId: S.kitId, labels: S.labels, patterns: S.patterns, cur: S.cur, song: S.song, padParams: S.padParams,
     sel: S.sel, markers: S.markers, pitch: S.pitch, speed: S.speed, link: S.link, reverse: S.reverse, filter: S.filter,
     rate: S.rate, bits: S.bits, loopSample: S.loopSample, loopBars: S.loopBars, drumVol: S.drumVol, sampleVol: S.sampleVol,
-    keysVol: S.keysVol, fx: S.fx, mute: S.mute, solo: S.solo, snap: S.snap, exportBars: S.exportBars, patternEdited: S.patternEdited, bank: S.bank, levels: S.levels, nr: S.nr,
+    keysVol: S.keysVol, fx: S.fx, mute: S.mute, solo: S.solo, snap: S.snap, exportBars: S.exportBars, exportFormat: S.exportFormat, patternEdited: S.patternEdited, bank: S.bank, levels: S.levels, nr: S.nr,
     rec: { q: S.rec.q }, click: S.click, grooveOn: S.grooveOn, groove: S.groove, hq: S.hq, formant: S.formant, formantShift: S.formantShift,
     keys: {
       style: S.keys.style, source: S.keys.source, bars: S.keys.bars, keyOverride: S.keys.keyOverride, layers: S.keys.layers,
@@ -51,6 +51,7 @@ export function applyState(st) {
   const pick = ['bpm', 'swing', 'humanize', 'cur', 'sel', 'markers', 'pitch', 'speed', 'link', 'reverse', 'filter', 'rate', 'bits',
     'loopSample', 'loopBars', 'drumVol', 'sampleVol', 'keysVol', 'exportBars', 'patternEdited', 'bank', 'click', 'mute', 'solo', 'snap', 'grooveOn', 'groove', 'hq', 'formant', 'formantShift'];
   pick.forEach((k) => { if (st[k] !== undefined) S[k] = clone(st[k]); });
+  if (st.exportFormat !== undefined) S.exportFormat = FORMATS.formatInfo(st.exportFormat).id;
   S.projName = st.name || 'UNTITLED';
   S.name = st.sampleName || '';
   if (st.patterns) {

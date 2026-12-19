@@ -45,6 +45,7 @@ header{display:flex;align-items:center;gap:12px;padding:10px 14px 8px;cursor:gra
 .drag-row{flex-wrap:nowrap}
 .drag-chips{display:flex;flex-wrap:wrap;gap:3px}
 .dchip{cursor:grab;min-width:24px}
+.dchip.ready{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,inset 0 -2px 0 #7fa328}
 .dchip:active{cursor:grabbing}
 .lanes-row .laneb.sel{background:linear-gradient(#f2c14e,#d9a72f);border-color:#9a7418}
 .lane{display:grid;grid-template-columns:54px repeat(16,1fr) 26px 16px 16px;gap:3px;height:52px;padding:4px 8px;margin-bottom:8px;background:#3b3a37;border-radius:6px;cursor:ns-resize;touch-action:none;user-select:none}
@@ -87,6 +88,11 @@ header{display:flex;align-items:center;gap:12px;padding:10px 14px 8px;cursor:gra
 .page{padding:10px 14px 14px;display:flex;flex-direction:column;gap:9px}
 .row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .row.tight{gap:10px}
+.row.compact{gap:5px}
+.row.compact .k{padding:6px 7px;font-size:9.5px;gap:4px}
+.row.compact .k.sm{padding:5px 6px;font-size:8.5px}
+.row.compact .k.xs{padding:3px 5px;font-size:8.5px;min-width:20px}
+.row.compact .lcdsel{padding:3px 4px;font-size:9px}
 .lbl{font-weight:800;font-size:9px;letter-spacing:.14em;color:var(--ink);text-transform:uppercase}
 .lbl em{font-style:normal;font-family:ui-monospace,Menlo,monospace;color:var(--ink2)}
 .note{font-size:8.5px;letter-spacing:.08em;color:var(--ink2);font-weight:700}
@@ -141,7 +147,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;heigh
 .strip.silent .swave,.strip.silent .sname{opacity:.45}
 .sname{text-align:center}
 .mini{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
-.kits{gap:5px}
+.kits{gap:4px}
+.kits .k.sm{padding:5px 6.5px;font-size:8.5px;gap:4px}
 .k.kit.add{border-style:dashed}
 .grid{display:grid;grid-template-columns:54px repeat(16,1fr) 26px 16px 16px;gap:3px;padding:8px;background:#3b3a37;border-radius:6px;box-shadow:inset 0 2px 5px rgba(0,0,0,.6)}
 .lab{font-weight:800;font-size:8.5px;letter-spacing:.06em;color:#e6e2d8;text-align:left;padding:0 3px;border-radius:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:20px}

@@ -1,8 +1,9 @@
-import { VINTAGE, fmt, fmtClock, rateHz } from '../config';
+import { FORMATS, VINTAGE, fmt, fmtClock, rateHz } from '../config';
 import { S } from '../state';
 import { songOn } from '../sequencer';
 import { $, $$, shadow } from './panel';
 import { renderPads } from './pads';
+import { syncAllDragReady } from './drag';
 import { fxKnobs } from './knobs';
 import { renderPatButtons } from './grid';
 
@@ -70,7 +71,12 @@ export function syncBeatControls() {
   $('.bars').value = String(S.loopBars);
   $('.dvol').value = S.drumVol; $('.svol').value = S.sampleVol; $('.kvol').value = S.keysVol;
   $('.ebars').value = String(S.exportBars);
+  const fi = FORMATS.formatInfo(S.exportFormat);
+  const efmt = $('.efmt');
+  if (efmt) efmt.value = fi.id;
+  $$('.k.exp[data-audio-exp] i').forEach((el) => { el.textContent = `.${fi.ext.toUpperCase()}`; });
   $('.ebars-note').textContent = songOn() ? 'SONG IS ON: EXPORTS THE WHOLE SONG' : 'FILES GO TO DOWNLOADS';
+  syncAllDragReady();
   $('.recq').value = String(S.rec.q);
   if (S.mix) { S.mix.drumBus.gain.value = S.drumVol; S.mix.sampleBus.gain.value = S.sampleVol; S.mix.keysBus.gain.value = S.keysVol; }
 }

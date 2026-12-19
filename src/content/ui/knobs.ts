@@ -5,6 +5,7 @@ import { padRegion } from '../voices';
 import { changed } from '../projects';
 import { $, $$ } from './panel';
 import { renderPads } from './pads';
+import { renderPadDragChip } from './drag';
 
 // ---------------- knobs (shared by PAD and FX)
 export function makeKnob(wrap, { label, min, max, get, set, commit, fmt: f, def, id, learnLabel }: { label: string; min: number; max: number; get: () => number; set: (v: number) => void; commit?: () => void; fmt: (v: number) => string; def: number; id?: string; learnLabel?: string }) {
@@ -88,6 +89,7 @@ export function renderPadPage() {
   $('.prev').classList.toggle('on', P.reverse);
   padKnobs.forEach((k) => k.render());
   renderPads();
+  renderPadDragChip();
 }
 
 export function initUiKnobs() {

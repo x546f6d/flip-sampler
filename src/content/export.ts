@@ -1,5 +1,5 @@
 import type { StepOpts, Target } from './types';
-import { DR, DSP, FX, KEYS, ROWS, STEMS, clamp, releaseSec, slug } from './config';
+import { DR, DSP, FORMATS, FX, KEYS, ROWS, STEMS, clamp, releaseSec, slug } from './config';
 import { S, curPat } from './state';
 import { buildMix, resumeAudio, target } from './engine';
 import { loadSample, snapshot } from './capture';
@@ -20,7 +20,8 @@ export function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 15000);
 }
 export const wavBytes = (ch) => DSP.encodeWav(ch, S.sr);
-const wavBlob = (ch) => new Blob([wavBytes(ch)], { type: 'audio/wav' });
+const encode = (ch, sr = S.sr) => FORMATS.encodeAudio(ch, sr, S.exportFormat);
+const encodeBlob = async (ch, sr = S.sr) => { const r = await encode(ch, sr); return { blob: new Blob([r.data as BlobPart], { type: r.mime }), ext: r.ext, mime: r.mime, data: r.data }; };
 const tag = () => slug(S.name);
 const settingsTag = () => (S.pitch ? `_${S.pitch > 0 ? '+' : ''}${S.pitch}st` : '') + (S.speed !== 100 ? `_${S.speed}pct` : '');
 const exportSteps = () => (songOn() ? S.song.chain.reduce((a, l) => a + patSteps(S.patterns[l]), 0) : Math.max(patSteps(curPat()), S.exportBars * 16));
@@ -112,17 +113,21 @@ function midiPack() {
   return DSP.makeMidi(S.bpm, [{ name: 'Chops', ch: 0, notes: chops }, { name: 'Drums', ch: 9, notes: drums }], steps / 4);
 }
 
-/** one file for dragging into a DAW: the sample, a pad, the beat, the drums, or the keys (WAV or MIDI) */
+/** one file for dragging into a DAW: the sample, a pad, a stem, the beat, the drums, or the keys (audio or MIDI) */
 export async function renderFile(kind: string, i = 0): Promise<{ data: BlobPart; name: string; type: string } | null> {
-  const wav = (ch, name) => ({ data: wavBytes(ch), name, type: 'audio/wav' });
+  const audio = async (ch, name, sr = S.sr) => { const r = await encode(ch, sr); return { data: r.data, name: `${name}.${r.ext}`, type: r.mime }; };
   const bpm = Math.round(S.bpm);
-  if (kind === 'sample') return S.procBuf ? wav(await renderSampleFx(), `${tag()}${settingsTag()}.wav`) : null;
-  if (kind === 'pad') return S.procBuf && padRegion(i) ? wav(await renderPad(i), `${tag()}_chop${String(i + 1).padStart(2, '0')}.wav`) : null;
-  if (kind === 'beat') return wav(await renderBeat(exportSteps(), ALL), `FLIP_beat_${bpm}bpm_${lengthLabel()}.wav`);
-  if (kind === 'drums') return wav(await renderBeat(exportSteps(), { drums: true, mutes: true }), `FLIP_drums_${bpm}bpm_${lengthLabel()}.wav`);
+  if (kind === 'sample') return S.procBuf ? audio(await renderSampleFx(), `${tag()}${settingsTag()}`) : null;
+  if (kind === 'pad') return S.procBuf && padRegion(i) ? audio(await renderPad(i), `${tag()}_chop${String(i + 1).padStart(2, '0')}`) : null;
+  if (kind === 'stem') {
+    const nm = STEMS.NAMES[i];
+    return S.stems.result && nm && S.stems.result[nm] ? audio(S.stems.result[nm], `${slug(S.stems.name)}_${nm}`) : null;
+  }
+  if (kind === 'beat') return audio(await renderBeat(exportSteps(), ALL), `FLIP_beat_${bpm}bpm_${lengthLabel()}`);
+  if (kind === 'drums') return audio(await renderBeat(exportSteps(), { drums: true, mutes: true }), `FLIP_drums_${bpm}bpm_${lengthLabel()}`);
   if (!S.keys.result) return null;
   const k = slug(KEYS.keyName(currentKey()));
-  if (kind === 'keys') return wav(await renderBeat(Math.max(S.keys.result.bars * 16, exportSteps()), { keys: true }), `FLIP_keys_${k}_${bpm}bpm.wav`);
+  if (kind === 'keys') return audio(await renderBeat(Math.max(S.keys.result.bars * 16, exportSteps()), { keys: true }), `FLIP_keys_${k}_${bpm}bpm`);
   if (kind === 'midi') return { data: KEYS.midiFile(S.keys.result, S.bpm, S.keys.layers), name: `FLIP_keys_${k}_${bpm}bpm.mid`, type: 'audio/midi' };
   return null;
 }
@@ -133,14 +138,18 @@ export async function doExport(kind) {
       await resumeAudio();
       if (!S.kitBuffers.length) S.kitBuffers = await DR.loadKit(S.ctx, S.kitId === 'custom' ? 'boombap' : S.kitId);
       const kitName = S.kitId === 'custom' ? 'Custom' : DR.KITS[S.kitId].name;
-      const files = S.kitBuffers.map((b, i) => ({ name: `${slug(kitName)}_${i + 1}_${slug(S.labels[i])}.wav`, data: DSP.encodeWav(DSP.getChannels(b), b.sampleRate) }));
+      const files = await Promise.all(S.kitBuffers.map(async (b, i) => {
+        const r = await encode(DSP.getChannels(b), b.sampleRate);
+        return { name: `${slug(kitName)}_${i + 1}_${slug(S.labels[i])}.${r.ext}`, data: r.data };
+      }));
       download(DSP.makeZip(files), `FLIP_${slug(kitName)}_kit.zip`);
       return toast('Drum kit exported.');
     }
     if (kind === 'beat' || kind === 'drums') {
       const ch = await renderBeat(exportSteps(), kind === 'beat' ? ALL : { drums: true, mutes: true });
-      download(wavBlob(ch), `FLIP_${kind}_${Math.round(S.bpm)}bpm_${lengthLabel()}.wav`);
-      return toast(`${kind === 'beat' ? 'Beat' : 'Drums'} exported (${songOn() ? 'whole song' : `${exportSteps() / 16} bars`}, loop-ready).`);
+      const r = await encodeBlob(ch);
+      download(r.blob, `FLIP_${kind}_${Math.round(S.bpm)}bpm_${lengthLabel()}.${r.ext}`);
+      return toast(`${kind === 'beat' ? 'Beat' : 'Drums'} exported (${songOn() ? 'whole song' : `${exportSteps() / 16} bars`}, ${r.ext.toUpperCase()}).`);
     }
     if (kind === 'tracks') {
       const steps = exportSteps();
@@ -150,9 +159,12 @@ export async function doExport(kind) {
       for (const [name, opts] of parts) {
         lcdMsg(`RENDERING ${name.toUpperCase()}…`, true);
         const ch = await renderBeat(steps, opts, { noise: false });
-        if (!isSilent(ch)) files.push({ name: `${name}.wav`, data: wavBytes(ch) });
+        if (!isSilent(ch)) { const r = await encode(ch); files.push({ name: `${name}.${r.ext}`, data: r.data }); }
       }
-      if (S.fx.lofi.on && (S.fx.lofi.crackle || S.fx.lofi.hiss)) files.push({ name: '10_vinyl_noise.wav', data: wavBytes(await renderBeat(steps, {})) });
+      if (S.fx.lofi.on && (S.fx.lofi.crackle || S.fx.lofi.hiss)) {
+        const r = await encode(await renderBeat(steps, {}));
+        files.push({ name: `10_vinyl_noise.${r.ext}`, data: r.data });
+      }
       download(DSP.makeZip(files), `FLIP_tracks_${Math.round(S.bpm)}bpm_${lengthLabel()}.zip`);
       return toast(`${files.length} track stems exported. They line up from bar 1 in any DAW.`);
     }
@@ -160,13 +172,20 @@ export async function doExport(kind) {
       await resumeAudio();
       const files = [{ name: `FLIP_beat_${Math.round(S.bpm)}bpm.mid`, data: midiPack() }];
       if (S.procBuf) {
-        for (let i = 0; i <= S.markers.length; i++) files.push({ name: `chops/${noteName(36 + i)}_${36 + i}_chop${String(i + 1).padStart(2, '0')}.wav`, data: wavBytes(await renderPad(i)) });
+        for (let i = 0; i <= S.markers.length; i++) {
+          const r = await encode(await renderPad(i));
+          files.push({ name: `chops/${noteName(36 + i)}_${36 + i}_chop${String(i + 1).padStart(2, '0')}.${r.ext}`, data: r.data });
+        }
       }
       if (!S.kitBuffers.length) S.kitBuffers = await DR.loadKit(S.ctx, S.kitId === 'custom' ? 'boombap' : S.kitId);
       const gm = gmNotes();
-      S.kitBuffers.forEach((b, ri) => { const n = gm[ri]; files.push({ name: `drums/GM${n}_${slug(S.labels[ri])}.wav`, data: DSP.encodeWav(DSP.getChannels(b), b.sampleRate) }); });
+      for (let ri = 0; ri < S.kitBuffers.length; ri++) {
+        const b = S.kitBuffers[ri];
+        const r = await encode(DSP.getChannels(b), b.sampleRate);
+        files.push({ name: `drums/GM${gm[ri]}_${slug(S.labels[ri])}.${r.ext}`, data: r.data });
+      }
       download(DSP.makeZip(files), `FLIP_MIDI_pack_${Math.round(S.bpm)}bpm.zip`);
-      return toast('MIDI pack exported: chops on C1 and up, drums on GM notes, plus all the WAVs.');
+      return toast('MIDI pack exported: chops on C1 and up, drums on GM notes, plus all the audio files.');
     }
     if (kind === 'keys' || kind === 'midi') {
       if (!S.keys.result) return toast('Go to KEYS and press GENERATE first.');
@@ -176,27 +195,39 @@ export async function doExport(kind) {
         return toast('Keys MIDI exported. Drag it into your DAW.');
       }
       const ch = await renderBeat(Math.max(S.keys.result.bars * 16, exportSteps()), { keys: true });
-      download(wavBlob(ch), `FLIP_keys_${slug(KEYS.keyName(currentKey()))}_${Math.round(S.bpm)}bpm.wav`);
-      return toast('Keys exported.');
+      const r = await encodeBlob(ch);
+      download(r.blob, `FLIP_keys_${slug(KEYS.keyName(currentKey()))}_${Math.round(S.bpm)}bpm.${r.ext}`);
+      return toast(`Keys exported (${r.ext.toUpperCase()}).`);
     }
     if (kind === 'stems') {
       if (!S.stems.result) return toast('Go to STEMS and press SPLIT first.');
-      const files = STEMS.NAMES.map((n) => ({ name: `${slug(S.stems.name)}_${n}.wav`, data: DSP.encodeWav(S.stems.result[n], S.sr) }));
+      const files = await Promise.all(STEMS.NAMES.map(async (n) => {
+        const r = await encode(S.stems.result[n]);
+        return { name: `${slug(S.stems.name)}_${n}.${r.ext}`, data: r.data };
+      }));
       download(DSP.makeZip(files), `${slug(S.stems.name)}_stems.zip`);
       return toast('Stems exported.');
     }
     if (kind === 'resample') return await resample();
     if (!S.src) return toast('Sample something first.');
-    if (kind === 'raw') { download(wavBlob(S.src), `${tag()}_raw.wav`); return toast('Raw capture exported.'); }
+    if (kind === 'raw') {
+      const r = await encodeBlob(S.src);
+      download(r.blob, `${tag()}_raw.${r.ext}`);
+      return toast(`Raw capture exported (${r.ext.toUpperCase()}).`);
+    }
     if (!S.procBuf) return toast('Still processing. Try again in a second.');
     if (kind === 'sample') {
       const withFx = S.fx.route.sample && FX.anyOn(S.fx);
-      download(wavBlob(await renderSampleFx()), `${tag()}${settingsTag()}${withFx ? '_fx' : ''}.wav`);
-      return toast(`Sample exported${withFx ? ' with FX' : ''}.`);
+      const r = await encodeBlob(await renderSampleFx());
+      download(r.blob, `${tag()}${settingsTag()}${withFx ? '_fx' : ''}.${r.ext}`);
+      return toast(`Sample exported${withFx ? ' with FX' : ''} (${r.ext.toUpperCase()}).`);
     }
     if (kind === 'chops') {
       const files = [];
-      for (let i = 0; i <= S.markers.length; i++) files.push({ name: `${tag()}_chop${String(i + 1).padStart(2, '0')}.wav`, data: wavBytes(await renderPad(i)) });
+      for (let i = 0; i <= S.markers.length; i++) {
+        const r = await encode(await renderPad(i));
+        files.push({ name: `${tag()}_chop${String(i + 1).padStart(2, '0')}.${r.ext}`, data: r.data });
+      }
       download(DSP.makeZip(files), `${tag()}_chops.zip`);
       return toast(`${files.length} chop${files.length > 1 ? 's' : ''} exported as they sound on the pads.`);
     }

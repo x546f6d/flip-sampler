@@ -3,6 +3,7 @@ import { DSP, MAX_STEM_SECONDS, STEMS } from '../config';
 import { S } from '../state';
 import { stemGain, updateStemGains } from '../stems';
 import { $, LED, shadow } from './panel';
+import { renderStemDragChips } from './drag';
 
 // ---------------- stems strips
 const stripEls = {};
@@ -51,6 +52,7 @@ export function renderStems() {
   // stems stay after the sample changes (USE AS SAMPLE, UNDO), so say which sample they came from
   $('.stem-of').textContent = st.result ? `${st.result.ai ? 'AI ' : ''}STEMS OF: ${String(st.name).toUpperCase().slice(0, 40)}` : `UP TO ${MAX_STEM_SECONDS} S · RUNS ON YOUR COMPUTER`;
   $('.stem-play').textContent = st.preview ? '■ STOP' : '▶ PREVIEW';
+  renderStemDragChips();
 }
 
 export function initUiStems() {

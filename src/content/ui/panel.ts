@@ -1,5 +1,5 @@
 import CSS from '../../lib/style';
-import { DR, KEYS, MAX_STEM_SECONDS, NR_OPTS, PATS, PERF, Q_OPTS } from '../config';
+import { DR, FORMATS, KEYS, MAX_STEM_SECONDS, NR_OPTS, PATS, PERF, Q_OPTS } from '../config';
 
 export let host;
 export let shadow;
@@ -11,11 +11,11 @@ let STYLE_OPTS;
 let SOUND_OPTS;
 const opts = (list) => list.map(([l], i) => `<option value="${i}">${l}</option>`).join('');
 export const LED = '<i class="led"></i>';
-const EXPORTS = [
-  ['sample', 'SAMPLE', 'Selection with pitch, speed, crunch (+FX)', '.WAV'], ['chops', 'CHOPS', 'Each pad as it sounds', '.ZIP'], ['stems', 'STEMS', 'Split drums / bass / vocals / music', '.ZIP'],
-  ['beat', 'BEAT', 'Everything, loop-ready', '.WAV'], ['tracks', 'TRACKS', 'Every drum, chops, loop, keys as stems', '.ZIP'], ['drums', 'DRUMS', 'Drum parts only', '.WAV'],
-  ['midipack', 'MIDI PACK', 'Beat as MIDI + chops & drum WAVs', '.ZIP'], ['keys', 'KEYS', 'Generated chords / melody / bass', '.WAV'], ['midi', 'KEYS MIDI', 'Generated parts for your DAW', '.MID'],
-  ['kit', 'DRUM KIT', 'The kit’s one-shots', '.ZIP'], ['raw', 'RAW', 'The untouched capture', '.WAV'], ['resample', 'RESAMPLE', 'Bounce the beat into a new sample', '↺'],
+const EXPORTS: [string, string, string, string, boolean?][] = [
+  ['sample', 'SAMPLE', 'Selection with pitch, speed, crunch (+FX)', '.WAV', true], ['chops', 'CHOPS', 'Each pad as it sounds', '.ZIP'], ['stems', 'STEMS', 'Split drums / bass / vocals / music', '.ZIP'],
+  ['beat', 'BEAT', 'Everything, loop-ready', '.WAV', true], ['tracks', 'TRACKS', 'Every drum, chops, loop, keys as stems', '.ZIP'], ['drums', 'DRUMS', 'Drum parts only', '.WAV', true],
+  ['midipack', 'MIDI PACK', 'Beat as MIDI + chops & drum WAVs', '.ZIP'], ['keys', 'KEYS', 'Generated chords / melody / bass', '.WAV', true], ['midi', 'KEYS MIDI', 'Generated parts for your DAW', '.MID'],
+  ['kit', 'DRUM KIT', 'The kit’s one-shots', '.ZIP'], ['raw', 'RAW', 'The untouched capture', '.WAV', true], ['resample', 'RESAMPLE', 'Bounce the beat into a new sample', '↺'],
 ];
 
 export function initUiPanel() {
@@ -81,7 +81,7 @@ export function initUiPanel() {
         <button class="k grab" title="Grab the last 15 seconds that played">LAST 15S</button>
         <select class="lcdsel recent" title="Recent samples"><option value="">RECENT SAMPLES</option></select>
       </div>
-      <div class="row">
+      <div class="row compact">
         <button class="k dark play" title="Preview (P)">▶ PREVIEW</button>
         <button class="k loopp">${LED}LOOP</button>
         <button class="k rev">${LED}REVERSE</button>
@@ -105,13 +105,13 @@ export function initUiPanel() {
           <small class="note">VINYL = PITCH + SPEED LINKED</small>
         </div>
       </div>
-      <div class="row perform pro">
+      <div class="row perform pro compact">
         <button class="k sm bank" data-bank="A">${LED}A · CHOPS</button>
         <button class="k sm bank" data-bank="B">${LED}B · DRUMS</button>
         <button class="k sm bank" data-bank="C" title="Pads 1-9 mute tracks (Shift = solo), 12 tape stop, 13-16 stutter">${LED}C · PERFORM</button>
         <span class="grow"></span>
         <button class="k sm lv" title="Spread the selected pad over all 16 pads">${LED}16 LEVELS</button>
-        <select class="lcdsel lv-p"><option value="tune">TUNE</option><option value="vol">VOLUME</option><option value="cutoff">FILTER</option><option value="decay">DECAY</option></select>
+        <select class="lcdsel lv-p" aria-label="16 Levels parameter"><option value="tune">TUNE</option><option value="vol">VOLUME</option><option value="cutoff">FILTER</option><option value="decay">DECAY</option></select>
       </div>
       <div class="row perform pro">
         <button class="k sm nr" title="Hold a pad to retrigger it in time">${LED}NOTE REPEAT</button>
@@ -140,6 +140,7 @@ export function initUiPanel() {
       <div class="module"><div class="mod-head"><span class="lbl">PITCH · LEVEL</span></div><div class="knobs" data-grp="lvl"></div></div>
       <div class="module"><div class="mod-head"><span class="lbl">ENVELOPE</span></div><div class="knobs" data-grp="env"></div></div>
       <div class="module"><div class="mod-head"><span class="lbl">FILTER</span><small class="note">ENV = SWEEP ON HIT · LFO = WOBBLE</small></div><div class="knobs" data-grp="flt"></div></div>
+      <div class="row drag-row"><span class="lbl" title="Drag this pad straight into your DAW. Click = download">DRAG TO DAW</span><div class="drag-chips drag-pad"></div></div>
       <p class="note para">ONE-SHOT PLAYS THE WHOLE CHOP. GATE PLAYS WHILE YOU HOLD. LOOP REPEATS WHILE YOU HOLD. PADS IN THE SAME CHOKE GROUP CUT EACH OTHER OFF.</p>
     </div>
 
@@ -157,6 +158,7 @@ export function initUiPanel() {
         <button class="k stem-use" title="Make the stems you hear your new sample (undoable)">USE AS SAMPLE</button>
         <span class="grow"></span><button class="k stem-exp">EXPORT .ZIP</button>
       </div>
+      <div class="row drag-row"><span class="lbl" title="Drag any stem straight into your DAW. Click = download">DRAG TO DAW</span><div class="drag-chips drag-stems"></div></div>
       <p class="note para">SPLIT SELECTION = QUICK, NO DOWNLOAD, SOME BLEED (VOCALS NEED A STEREO MIX). AI SPLIT = MUCH CLEANER, UP TO 60 S, ONE-TIME MODEL DOWNLOAD. TIP: MUTE DRUMS → USE AS SAMPLE FOR A DRUMLESS LOOP.</p>
     </div>
 
@@ -173,11 +175,11 @@ export function initUiPanel() {
         <label class="mini"><span class="lbl">HUMANIZE <em class="hum-v"></em></span><input type="range" class="hum" aria-label="Humanize" min="0" max="30" step="1"></label>
       </div>
       <div class="row kits"></div>
-      <div class="row pro">
+      <div class="row pro compact">
         <span class="lbl">PATTERN</span>${PATS.map((p) => `<button class="k sm patb" data-pat="${p}">${LED}${p}</button>`).join('')}
         <span class="lbl">BARS</span>${[1, 2, 4, 8].map((b) => `<button class="k xs barsb" data-bars="${b}">${b}</button>`).join('')}
         <span class="grow"></span>
-        <select class="lcdsel copyto"><option value="">COPY TO…</option>${PATS.map((p) => `<option value="${p}">PATTERN ${p}</option>`).join('')}</select>
+        <select class="lcdsel copyto" aria-label="Copy pattern to"><option value="">COPY TO…</option>${PATS.map((p) => `<option value="${p}">PATTERN ${p}</option>`).join('')}</select>
       </div>
       <div class="row pages pro"><span class="lbl">SHOWING BAR</span>${[0, 1, 2, 3, 4, 5, 6, 7].map((b) => `<button class="k xs pageb" data-page="${b}">${b + 1}</button>`).join('')}</div>
       <div class="grid"></div>
@@ -244,6 +246,7 @@ export function initUiPanel() {
       </div>
       <div class="lcdstrip chord-strip">PRESS GENERATE</div>
       <div class="row"><button class="k red big-w gen">GENERATE</button><button class="k dark kplay">▶ PLAY</button><button class="k kmidi">MIDI ↓</button></div>
+      <div class="row drag-row"><span class="lbl" title="Drag keys audio or MIDI straight into your DAW. Click = download">DRAG TO DAW</span><div class="drag-chips drag-keys"></div></div>
       <p class="note para">LISTENS TO YOUR SAMPLE (AFTER PITCH/SPEED) FOR KEY, TUNING AND CHORDS, THEN WRITES A PART THAT FITS. GENERATE AGAIN FOR A NEW IDEA.</p>
     </div>
 
@@ -275,9 +278,11 @@ export function initUiPanel() {
       <div class="row crate-tags"></div>
       <div class="plist cratelist"></div>
       <div class="sect">EXPORT</div>
-      <div class="exports">${EXPORTS.map(([k, t, d, x]) => `<button class="k exp${['stems', 'tracks', 'midipack', 'keys', 'midi', 'resample'].includes(k) ? ' pro' : ''}" data-exp="${k}"><b>${t}</b><span>${d}</span><i>${x}</i></button>`).join('')}</div>
-      <div class="row"><span class="lbl">BEAT LENGTH</span>
-        <select class="lcdsel ebars"><option value="1">1 BAR</option><option value="2">2 BARS</option><option value="4">4 BARS</option><option value="8">8 BARS</option><option value="16">16 BARS</option></select>
+      <div class="exports">${EXPORTS.map(([k, t, d, x, aud]) => `<button class="k exp${['stems', 'tracks', 'midipack', 'keys', 'midi', 'resample'].includes(k) ? ' pro' : ''}" data-exp="${k}"${aud ? ' data-audio-exp="1"' : ''}><b>${t}</b><span>${d}</span><i>${x}</i></button>`).join('')}</div>
+      <div class="row compact"><span class="lbl">BEAT</span>
+        <select class="lcdsel ebars" aria-label="Beat export length"><option value="1">1 BAR</option><option value="2">2 BARS</option><option value="4">4 BARS</option><option value="8">8 BARS</option><option value="16">16 BARS</option></select>
+        <span class="lbl">FORMAT</span>
+        <select class="lcdsel efmt" aria-label="Export format">${FORMATS.EXPORT_FORMATS.map((f) => `<option value="${f.id}">${f.label}</option>`).join('')}</select>
         <span class="grow"></span><small class="note ebars-note"></small>
       </div>
       <p class="note para">PROJECTS ARE STORED IN THIS BROWSER (YOUTUBE’S SITE STORAGE). CLEARING YOUTUBE’S SITE DATA REMOVES THEM, SO EXPORT A PROJECT FILE AS A BACKUP. CLEAR SAMPLES BEFORE RELEASING MUSIC THAT USES THEM.</p>

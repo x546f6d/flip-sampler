@@ -51,6 +51,7 @@ export function setTab(t) {
   $$('.modes button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
   $$('.page').forEach((p) => (p.hidden = p.dataset.page !== t));
   $('.lcd-mode').textContent = t.toUpperCase();
+  if (panel) panel.scrollTop = 0;
   if (t === 'stems') { requestAnimationFrame(renderStems); if (S.pro) aiStatus(); }
   if (t === 'keys') { analyzeKeys(); syncKeysControls(); }
   if (t === 'pad') renderPadPage();

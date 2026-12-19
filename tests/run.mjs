@@ -1286,6 +1286,121 @@ await section('regressions', async () => {
   await tab('sample');
 });
 
+await section('formats & layout', async () => {
+  await tab('disk');
+  const setFmt = async (fmt) => {
+    await root$((r, f) => { const el = r.querySelector('.efmt'); el.value = f; el.dispatchEvent(new Event('change')); }, fmt);
+    await wait(60);
+  };
+  const decodeCheck = (bytes, mime) => page.evaluate(async ([arr, type]) => {
+    const ab = new Uint8Array(arr).buffer;
+    const ac = new AudioContext();
+    try {
+      const buf = await ac.decodeAudioData(ab.slice(0));
+      return { ok: true, dur: buf.duration, ch: buf.numberOfChannels, sr: buf.sampleRate };
+    } catch (e) {
+      return { ok: false, err: e.message, type };
+    } finally {
+      await ac.close().catch(() => {});
+    }
+  }, [[...bytes], mime]);
+
+  await setFmt('wav16');
+  const f16 = await download('sample', 'sample_16.wav');
+  const b16 = fs.readFileSync(f16);
+  check('WAV 16-bit header', b16.toString('ascii', 0, 4) === 'RIFF' && b16.toString('ascii', 8, 12) === 'WAVE' && b16.readUInt16LE(20) === 1 && b16.readUInt16LE(34) === 16);
+
+  await setFmt('wav24');
+  const f24 = await download('sample', 'sample_24.wav');
+  const b24 = fs.readFileSync(f24);
+  check('WAV 24-bit header', b24.toString('ascii', 0, 4) === 'RIFF' && b24.toString('ascii', 8, 12) === 'WAVE' && b24.readUInt16LE(20) === 1 && b24.readUInt16LE(34) === 24 && b24.length > b16.length);
+
+  await setFmt('wav32');
+  const f32 = await download('sample', 'sample_32.wav');
+  const b32 = fs.readFileSync(f32);
+  check('WAV 32-bit float header', b32.toString('ascii', 0, 4) === 'RIFF' && b32.toString('ascii', 8, 12) === 'WAVE' && b32.readUInt16LE(20) === 3 && b32.readUInt16LE(34) === 32 && b32.toString('ascii', 38, 42) === 'fact');
+
+  await setFmt('aiff24');
+  const faiff = await download('sample', 'sample_24.aiff');
+  const baiff = fs.readFileSync(faiff);
+  check('AIFF 24-bit header', baiff.toString('ascii', 0, 4) === 'FORM' && baiff.toString('ascii', 8, 12) === 'AIFF' && baiff.toString('ascii', 12, 16) === 'COMM' && baiff.readUInt16BE(26) === 24);
+
+  const srcDur = await st('S.procBuf.duration');
+  await setFmt('flac');
+  const fflac = await download('sample', 'sample.flac');
+  const bflac = fs.readFileSync(fflac);
+  const flacDec = await decodeCheck(bflac, 'audio/flac');
+  check('FLAC lossless magic, smaller than WAV16 & decodes', bflac.toString('ascii', 0, 4) === 'fLaC' && bflac.length < b16.length && flacDec.ok && near(flacDec.dur, srcDur, 0.02), `${bflac.length}B vs ${b16.length}B, ${flacDec.ok ? flacDec.dur.toFixed(2) + 's' : flacDec.err}`);
+
+  await setFmt('ogg');
+  const fogg = await download('sample', 'sample.ogg');
+  const bogg = fs.readFileSync(fogg);
+  const oggDec = await decodeCheck(bogg, 'audio/ogg');
+  check('OGG Opus magic, smaller than WAV16 & decodes', bogg.toString('ascii', 0, 4) === 'OggS' && bogg.includes(Buffer.from('OpusHead')) && bogg.length < b16.length && oggDec.ok && near(oggDec.dur, srcDur, 0.08), `${bogg.length}B vs ${b16.length}B, ${oggDec.ok ? oggDec.dur.toFixed(2) + 's' : oggDec.err}`);
+
+  await setFmt('wav16');
+  check('audio export badges revert to .WAV', await root$((r) => [...r.querySelectorAll('.k.exp[data-audio-exp] i')].every((e) => e.textContent === '.WAV')));
+
+  // Expanded Drag-to-DAW chips (pad, stems, keys)
+  const dragOf = (id) => root$((r, id) => {
+    const b = r.querySelector(`[data-drag="${id}"]`);
+    const dt = new DataTransfer();
+    const ev = new DragEvent('dragstart', { dataTransfer: dt, bubbles: true, cancelable: true });
+    b.dispatchEvent(ev);
+    return { prevented: ev.defaultPrevented, url: dt.getData('DownloadURL'), ready: b.classList.contains('ready') };
+  }, id);
+
+  await tab('pad');
+  await H.locator('[data-drag=editpad]').hover();
+  await wait(400);
+  const ep = await dragOf('editpad');
+  check('PAD page drag chip carries ready WAV', !ep.prevented && ep.ready && /^audio\/wav:.+\.wav:blob:/.test(ep.url), ep.url.slice(0, 50));
+
+  await tab('stems');
+  if (!(await st('S.stems.result'))) { await click('.split'); await until('!S.stems.busy && S.stems.result', 30000); }
+  await wait(150);
+  await H.locator('[data-drag=stem-drums]').hover();
+  await wait(400);
+  const sd = await dragOf('stem-drums');
+  check('STEMS page drag chip carries ready stem WAV', !sd.prevented && sd.ready && /^audio\/wav:.+_drums\.wav:blob:/.test(sd.url), sd.url.slice(0, 50));
+
+  await tab('keys');
+  if (!(await st('S.keys.result'))) { await click('.gen'); await until('S.keys.result', 10000); }
+  await H.locator('[data-drag=k-midi]').hover();
+  await wait(300);
+  const km = await dragOf('k-midi');
+  check('KEYS page MIDI drag chip carries ready .mid', !km.prevented && km.ready && /^audio\/midi:.+\.mid:blob:/.test(km.url), km.url.slice(0, 50));
+
+  // Tab scroll reset & single-line compact rows
+  await tab('sample');
+  await root$((r) => { r.querySelector('.panel').scrollTop = 300; });
+  await tab('beat');
+  check('switching tabs scrolls panel to top', await root$((r) => r.querySelector('.panel').scrollTop === 0));
+
+  const oneLine = (sel) => root$((r, s) => {
+    const row = r.querySelector(s);
+    if (!row) return { ok: false, reason: 'missing' };
+    const kids = [...row.children].filter((el) => el.offsetParent && !el.classList.contains('grow'));
+    if (!kids.length) return { ok: false, reason: 'empty' };
+    const ys = kids.map((el) => { const rc = el.getBoundingClientRect(); return rc.top + rc.height / 2; });
+    const spread = Math.max(...ys) - Math.min(...ys);
+    return { ok: spread <= 8, spread: Math.round(spread) };
+  }, sel);
+
+  await tab('sample');
+  const sRow2 = await oneLine('.page[data-page=sample] .row.compact');
+  const sPerf = await oneLine('.page[data-page=sample] .row.perform.pro.compact');
+  check('SAMPLE row 2 (PREVIEW..UNDO) fits on one line', sRow2.ok, `spread ${sRow2.spread}px`);
+  check('SAMPLE perform row (A..TUNE) fits on one line', sPerf.ok, `spread ${sPerf.spread}px`);
+
+  await tab('beat');
+  const bKits = await oneLine('.page[data-page=beat] .kits');
+  const bPat = await oneLine('.page[data-page=beat] .row.pro.compact');
+  check('BEAT kits row fits on one line', bKits.ok, `spread ${bKits.spread}px`);
+  check('BEAT pattern row fits on one line', bPat.ok, `spread ${bPat.spread}px`);
+  await tab('sample');
+});
+
 await section('errors', async () => {
   check('no page errors in the whole run', errors.length === 0, errors.slice(0, 4).join(' | '));
 });

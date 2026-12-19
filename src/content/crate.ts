@@ -1,6 +1,6 @@
 // The crate: a sample library that lives across projects (in this browser). Keep a selection or a pad
 // as it sounds, tag it, and later load it as the sample, put it on a drum row, or drag it into a DAW.
-import { DISK, DR, DSP, ROWS, fmt, slug } from './config';
+import { DISK, DR, DSP, FORMATS, ROWS, fmt, slug } from './config';
 import type { CrateItem } from '../lib/disk';
 import { S } from './state';
 import { resumeAudio } from './engine';
@@ -111,7 +111,10 @@ export async function renderCrate() {
       if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'SURE?'; setTimeout(() => { delete del.dataset.sure; del.textContent = 'DEL'; }, 2500); return; }
       try { await DISK.crateRemove(it.id); renderCrate(); } catch (e) { toast(e.message || 'Could not remove from crate.'); }
     });
-    const c = dragChip('⇢', 'crate' + it.id, async () => ({ data: DSP.encodeWav(await audioOf(it), S.sr), name: `${slug(it.name)}.wav`, type: 'audio/wav' }), `Drag “${it.name}” into your DAW`);
+    const c = dragChip('⇢', 'crate' + it.id, async () => {
+      const r = await FORMATS.encodeAudio(await audioOf(it), S.sr, S.exportFormat);
+      return { data: r.data, name: `${slug(it.name)}.${r.ext}`, type: r.mime };
+    }, `Drag “${it.name}” into your DAW`);
     row.insertBefore(c, del);
     list.appendChild(row);
   });
