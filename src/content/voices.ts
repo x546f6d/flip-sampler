@@ -85,7 +85,6 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
   if (!S.procBuf || !reg) return null;
   const P = effParams(i, o.lvl);
   const ctx = tgt.ctx;
-  when = Math.max(when, ctx.currentTime);
   const buf = P.reverse ? revBuf() : S.procBuf;
   let [a, z] = reg;
   if (P.reverse) [a, z] = [1 - z, 1 - a];
@@ -93,12 +92,13 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
   const off = a * buf.duration;
   const segBuf = Math.max(0.005, (z - a) * buf.duration);
   const natural = segBuf / rate;
+  const atk = attackSec(P.attack), rel = releaseSec(P.release);
+  const xfBuf = P.mode === 'loop' && P.loopXfade > 0 ? getLoopXfadeBuf(ctx, buf, off, segBuf, xfadeSec(P.loopXfade)) : null;
+  if (!o.noLayer) when = Math.max(when, ctx.currentTime);
   if (P.choke) {
     (tgt.v.choke[P.choke] || []).forEach((v) => v.kill(when));
     tgt.v.choke[P.choke] = [];
   }
-  const atk = attackSec(P.attack), rel = releaseSec(P.release);
-  const xfBuf = P.mode === 'loop' && P.loopXfade > 0 ? getLoopXfadeBuf(ctx, buf, off, segBuf, xfadeSec(P.loopXfade)) : null;
   const src = ctx.createBufferSource();
   src.buffer = xfBuf || buf;
   src.playbackRate.value = rate;
