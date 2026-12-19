@@ -1,4 +1,4 @@
-import { FX, PAD_DEF, attackSec, clamp, cutoffHz, decaySec, fadeSec, fmt, lfoHz, releaseSec } from '../config';
+import { FX, PAD_DEF, attackSec, clamp, cutoffHz, decaySec, fadeSec, fmt, lfoHz, releaseSec, xfadeSec } from '../config';
 import { LEARN, S } from '../state';
 import { updateFx } from '../engine';
 import { padRegion } from '../voices';
@@ -73,7 +73,7 @@ const FX_KNOBS: Record<string, KnobSpec[]> = {
 const padKnobs = [];
 const PAD_KNOBS: Record<string, KnobSpec[]> = {
   lvl: [['tune', 'TUNE', -24, 24, (v) => `${v > 0 ? '+' : ''}${v}ST`], ['vol', 'VOLUME', 0, 150, pct], ['pan', 'PAN', -100, 100, (v) => (v === 0 ? 'C' : v < 0 ? `L${-v}` : `R${v}`)]],
-  env: [['attack', 'ATTACK', 0, 100, (v) => ms(attackSec(v))], ['decay', 'DECAY', 0, 100, (v) => (v >= 100 ? 'HOLD' : ms(decaySec(v)))], ['release', 'RELEASE', 0, 100, (v) => ms(releaseSec(v))], ['fadeOut', 'FADE OUT', 0, 100, (v) => (v ? ms(fadeSec(v)) : 'OFF')]],
+  env: [['attack', 'ATTACK', 0, 100, (v) => ms(attackSec(v))], ['decay', 'DECAY', 0, 100, (v) => (v >= 100 ? 'HOLD' : ms(decaySec(v)))], ['release', 'RELEASE', 0, 100, (v) => ms(releaseSec(v))], ['fadeOut', 'FADE OUT', 0, 100, (v) => (v ? ms(fadeSec(v)) : 'OFF')], ['loopXfade', 'XFADE', 0, 100, (v) => (v ? ms(xfadeSec(v)) : 'OFF')]],
   flt: [['cutoff', 'CUTOFF', 0, 100, (v) => (v >= 100 ? 'OPEN' : `${(cutoffHz(v) / 1000).toFixed(1)}K`)], ['reso', 'RESO', 0, 100, pct], ['fenv', 'ENV', -100, 100, (v) => `${v > 0 ? '+' : ''}${v}`],
     ['lfoRate', 'LFO RATE', 0, 100, (v) => `${lfoHz(v).toFixed(1)}HZ`], ['lfoAmt', 'LFO AMT', 0, 100, pct]],
 };
@@ -86,6 +86,8 @@ export function renderPadPage() {
   $('.pad-title').textContent = `PAD ${String(i + 1).padStart(2, '0')}${len ? ` · ${fmt(len)}` : S.src ? ' · EMPTY (ADD CHOPS)' : ''}`;
   $$('.pm').forEach((b) => b.classList.toggle('on', b.dataset.mode === P.mode));
   $$('.pc').forEach((b) => b.classList.toggle('sel', +b.dataset.choke === P.choke));
+  const pl = $('.player');
+  if (pl) pl.value = String(P.layer || 0);
   $('.prev').classList.toggle('on', P.reverse);
   padKnobs.forEach((k) => k.render());
   renderPads();

@@ -1,8 +1,8 @@
 // Shapes shared across modules. Most state is inferred from the literal in state.ts; these cover
 // the objects that are built in one place and passed around (hits, voices, sequencer events, options).
 
-/** a 16 LEVELS override: which pad parameter, and the value for this pad */
-export interface Level { p: string; x: number }
+/** a 16 LEVELS or Note Variation override: which pad parameter, and the value/delta */
+export interface Level { p: string; x: number; rel?: boolean }
 
 /** a sound that is playing and can be let go of */
 export interface Voice {
@@ -19,6 +19,7 @@ export interface PlayOpts {
   lvl?: Level | null;
   len?: number | null; // seconds; gate / loop pads stop after this
   live?: boolean; // held by a finger: plays until released
+  noLayer?: boolean; // prevents recursive pad layering
 }
 
 /** a recorded pad hit in a pattern */
@@ -45,6 +46,7 @@ export interface Hit {
   voice?: Voice | null;
   ev?: SeqEvent | null;
   perf?: string;
+  erase?: boolean;
 }
 
 /** what the sequencer plays at a step */

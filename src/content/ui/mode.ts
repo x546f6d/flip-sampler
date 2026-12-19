@@ -2,7 +2,7 @@ import { aiStatus } from '../ai';
 import { S } from '../state';
 import { analyzeKeys } from '../keys';
 import { renderCrate } from '../crate';
-import { liveMuteChanged } from '../live';
+import { liveMuteChanged, setErasing } from '../live';
 import { stopBeat, toggleBeat } from '../sequencer';
 import { prefsSoon, renderProjects } from '../projects';
 import { $, $$ } from './panel';
@@ -50,7 +50,8 @@ export function setPro(on: boolean, quiet = false) {
     if (S.perf) S.perf.setFilter(0);
     if (perfKnob) perfKnob.render();
     S.mute = {}; S.solo = {}; liveMuteChanged(); renderMutes();
-    S.bank = 'A'; S.levels.on = false; S.nr.on = false; S.rec.armed = false; S.click = false;
+    setErasing(false);
+    S.bank = 'A'; S.levels.on = false; S.nr.on = false; S.fullLevel = false; S.nv = { param: 'off', val: 0 }; S.rec.armed = false; S.click = false; S.countIn = false;
     if (S.song.on) {
       S.song.on = false; renderSong();
       if (S.playing) { stopBeat(); toggleBeat(); }

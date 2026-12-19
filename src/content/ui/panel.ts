@@ -80,10 +80,16 @@ export function initUiPanel() {
 
     <!-- SAMPLE -->
     <div class="page" data-page="sample">
-      <div class="row">
+      <div class="row compact">
         <button class="k red capture" title="Records the video’s audio. Starts it if paused.">● CAPTURE</button>
         <button class="k grab" title="Grab the last 15 seconds that played">LAST 15S</button>
+        <button class="k sm auto-2b" title="Smart 2-bar auto-grab: detects tempo and frames a 2-bar loop (or use TAP anytime)">2B</button>
+        <button class="k sm auto-4b" title="Smart 4-bar auto-grab: detects tempo and frames a 4-bar loop (or use TAP anytime)">4B</button>
         <select class="lcdsel recent" title="Recent samples"><option value="">RECENT SAMPLES</option></select>
+      </div>
+      <div class="row compact marks-row">
+        <button class="k xs mark-add" title="Bookmark current video timestamp so you can jump back anytime">+ MARK</button>
+        <div class="mark-list"></div>
       </div>
       <div class="row compact">
         <button class="k dark play" title="Preview (P)">▶ PREVIEW</button>
@@ -101,8 +107,9 @@ export function initUiPanel() {
         <label class="fd pro fmt-fd"><span class="lbl">FORMANT</span><input type="range" class="formant-shift" aria-label="Formant shift" min="-12" max="12" step="1" title="With KEEP VOICE on: move the voice's character up or down on its own"><em class="lcdbox formant-v"></em></label>
         <label class="fd pro"><span class="lbl">RATE</span><input type="range" class="rate" min="0" max="100" step="1" title="Sample-rate crunch: lower = grittier"><em class="lcdbox rate-v"></em></label>
         <label class="fd pro"><span class="lbl">BITS</span><input type="range" class="bits" aria-label="Bits" min="4" max="16" step="1"><em class="lcdbox bits-v"></em></label>
-        <div class="row tight">
+        <div class="row compact">
           <button class="k vinyl" title="On: pitch and speed move together like a record. Off: change them separately.">${LED}VINYL</button>
+          <button class="k norm" title="Normalize sample loudness to -0.5 dB (undoable)">NORM</button>
           <button class="k vintage pro" title="Classic sampler crunch presets">VINTAGE: OFF</button>
           <button class="k hq pro" title="VINYL off: smoother pitch / stretch on chords, pads and voices (a little softer on drums)">${LED}HQ</button>
           <button class="k fkeep pro" title="VINYL off: pitched vocals keep their natural voice instead of going chipmunk / giant">${LED}KEEP VOICE</button>
@@ -118,7 +125,8 @@ export function initUiPanel() {
         <div class="pad-side">
           <div class="pad-title">PAD 01</div>
           <div class="row"><span class="lbl">MODE</span>${['oneshot', 'gate', 'loop'].map((m) => `<button class="k sm pm" data-mode="${m}">${LED}${m === 'oneshot' ? 'ONE-SHOT' : m.toUpperCase()}</button>`).join('')}</div>
-          <div class="row"><span class="lbl">CHOKE</span>${[0, 1, 2, 3, 4].map((c) => `<button class="k xs pc" data-choke="${c}">${c || 'OFF'}</button>`).join('')}</div>
+          <div class="row compact"><span class="lbl">CHOKE</span>${[0, 1, 2, 3, 4].map((c) => `<button class="k xs pc" data-choke="${c}">${c || 'OFF'}</button>`).join('')}
+            <span class="grow"></span><span class="lbl">LAYER</span><select class="lcdsel player" aria-label="Simultaneous layer pad" title="Also trigger another pad at the same time (MPC Simultaneous Play)"><option value="0">OFF</option>${Array.from({ length: 16 }, (_, k) => `<option value="${k + 1}">P${k + 1}</option>`).join('')}</select></div>
           <div class="row"><button class="k sm prev">${LED}REVERSE</button><span class="grow"></span><button class="k sm crate-pad" title="Keep this pad, as it sounds, in your crate">+ CRATE</button><button class="k sm pcopy">COPY TO ALL</button><button class="k sm preset">RESET</button></div>
         </div>
       </div>
@@ -173,8 +181,10 @@ export function initUiPanel() {
       <div class="lane pro" role="group" aria-label="Step lane: drag up and down to set each step"></div>
       <div class="note para">CLICK STEP = HIT · AGAIN = GHOST · AGAIN = OFF · DOT = RECORDED HIT · RIGHT COLUMN = SWING PER TRACK (G = GLOBAL). CLICK A NAME TO HEAR IT, DROP A WAV ON IT TO REPLACE.</div>
       <div class="chop-sel"><span class="lbl">CHOPS ROW PLAYS PAD</span><div class="chop-pads"></div></div>
-      <div class="row pro">
-        <span class="lbl">REC QUANTIZE</span><select class="lcdsel recq">${opts(Q_OPTS)}</select>
+      <div class="row pro compact">
+        <span class="lbl">REC Q</span><select class="lcdsel recq" aria-label="Record quantize">${opts(Q_OPTS)}</select>
+        <button class="k sm t-cnt" title="1-bar metronome count-in before recording starts">${LED}COUNT-IN</button>
+        <span class="grow"></span>
         <button class="k sm undo-take">UNDO TAKE</button><button class="k sm erase">ERASE REC</button>
       </div>
       <div class="row"><span class="grow"></span><button class="k sm clear-pat">CLEAR ALL</button><button class="k sm groove" title="Load this kit’s example groove">GROOVE</button></div>
@@ -283,9 +293,18 @@ export function initUiPanel() {
         <button class="k sm lv" title="Spread the selected pad over all 16 pads">${LED}16 LEVELS</button>
         <select class="lcdsel lv-p" aria-label="16 Levels parameter"><option value="tune">TUNE</option><option value="vol">VOLUME</option><option value="cutoff">FILTER</option><option value="decay">DECAY</option></select>
       </div>
-      <div class="row perform pro">
+      <div class="row perform pro compact">
         <button class="k sm nr" title="Hold a pad to retrigger it in time">${LED}NOTE REPEAT</button>
         <select class="lcdsel nr-r" aria-label="Note repeat rate">${opts(NR_OPTS)}</select>
+        <span class="grow"></span>
+        <button class="k sm full-lv" title="Lock every pad hit to 100% velocity (keyboard, mouse & MIDI)">${LED}FULL LVL</button>
+        <button class="k sm hold-erase" title="Hold while playing (or hold Backspace) + hold any pad to erase its hits in real time">${LED}ERASE</button>
+      </div>
+      <div class="row nv-row pro compact">
+        <span class="lbl" title="MPC Note Variation slider: modulate live hits & Note Repeat">VAR</span>
+        <select class="lcdsel nv-p" aria-label="Note Variation parameter"><option value="off">OFF</option><option value="tune">TUNE</option><option value="cutoff">FILTER</option><option value="decay">DECAY</option><option value="attack">ATTACK</option></select>
+        <input type="range" class="nv-val" aria-label="Note Variation slider" min="-100" max="100" step="1" value="0" title="Double-click to center">
+        <em class="lcdbox nv-v">0</em>
       </div>
       <div class="row">
         <span class="lbl">CHOP</span><span class="grow"></span>

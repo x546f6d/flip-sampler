@@ -1493,6 +1493,151 @@ await section('mpc ux & latency', async () => {
   await tab('sample');
 });
 
+await section('mpc 2000 features', async () => {
+  await tab('sample');
+  await click('.chop-8');
+  await wait(80);
+  await S(() => { window.__crate.active = true; window.__crate.bank = 'A'; window.__crate.levels.on = false; window.__crate.nr.on = false; });
+
+  // 1. FULL LEVEL locks soft Shift+pad hit to vel=1
+  await click('.full-lv');
+  await S(() => { window.__crate.padParams[0].mode = 'gate'; });
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('KeyZ');
+  const flVel = await st('S.held.get("kKeyZ") && S.held.get("kKeyZ").vel');
+  await page.keyboard.up('KeyZ');
+  await page.keyboard.up('Shift');
+  await click('.full-lv');
+  check('FULL LVL locks Shift+pad hit to 100% velocity', flVel === 1, String(flVel));
+
+  // 2. Note Variation slider modulates live pad hits
+  await root$((r) => { const s = r.querySelector('.nv-p'); s.value = 'tune'; s.dispatchEvent(new Event('change')); });
+  await root$((r) => { const sl = r.querySelector('.nv-val'); sl.value = '50'; sl.dispatchEvent(new Event('input')); });
+  await page.keyboard.down('KeyZ');
+  const nvLvl = await st('S.held.get("kKeyZ") && S.held.get("kKeyZ").lvl');
+  await page.keyboard.up('KeyZ');
+  await root$((r) => { const s = r.querySelector('.nv-p'); s.value = 'off'; s.dispatchEvent(new Event('change')); });
+  await S(() => { window.__crate.padParams[0].mode = 'oneshot'; });
+  check('Note Variation slider applies live tune delta (+6 st)', nvLvl && nvLvl.p === 'tune' && nvLvl.x === 6 && nvLvl.rel === true, JSON.stringify(nvLvl));
+
+  // 3. Normalize Sample scales quiet audio to ~-0.5 dB and is undoable
+  const peakOf = () => S(() => {
+    const ch = window.__crate.src[0];
+    let m = 0; for (let i = 0; i < ch.length; i++) { const v = Math.abs(ch[i]); if (v > m) m = v; }
+    return m;
+  });
+  await S(() => {
+    const S = window.__crate;
+    S.src = S.src.map((c) => c.map((v) => v * 0.12));
+    S.sel = [0, 1]; S.srcVer++;
+  });
+  const quietPeak = await peakOf();
+  await click('.norm');
+  await processed();
+  const normPeak = await peakOf();
+  await click('.undo');
+  await processed();
+  const undoPeak = await peakOf();
+  check('NORM boosts quiet sample to -0.5 dB & UNDO restores it', quietPeak < 0.2 && near(normPeak, 0.944, 0.02) && near(undoPeak, quietPeak, 0.01), `${quietPeak.toFixed(3)} → ${normPeak.toFixed(3)} → ${undoPeak.toFixed(3)}`);
+
+  // 4. Loop Crossfade + Simultaneous Play (Pad Layering, including circular guard)
+  await click('.chop-8');
+  await wait(80);
+  const xfAndLayer = await root$(() => {
+    const S = window.__crate;
+    S.padParams[0].mode = 'loop';
+    S.padParams[0].loopXfade = 50; // 50 ms
+    S.padParams[0].layer = 2; // layer pad 2
+    S.padParams[1].layer = 1; // circular back to pad 1: must NOT recurse!
+    const started = [];
+    const orig = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
+      started.push({ loop: this.loop, dur: this.buffer ? this.buffer.duration : 0, when });
+      return orig.call(this, when, ...rest);
+    };
+    try {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', bubbles: true, cancelable: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyZ', bubbles: true, cancelable: true }));
+      const rawChopDur = S.markers[0] * S.procBuf.duration;
+      return { count: started.length, loop0: started[0]?.loop, xfShortened: started[0]?.dur < rawChopDur - 0.01, sameTime: started.length === 2 && Math.abs(started[0].when - started[1].when) < 0.001 };
+    } finally {
+      AudioBufferSourceNode.prototype.start = orig;
+      S.padParams[0].mode = 'oneshot'; S.padParams[0].loopXfade = 0; S.padParams[0].layer = 0; S.padParams[1].layer = 0;
+    }
+  });
+  check('Loop XFADE builds seamless loop & LAYER stacks pads without recursion', xfAndLayer.count === 2 && xfAndLayer.loop0 && xfAndLayer.xfShortened && xfAndLayer.sameTime, JSON.stringify(xfAndLayer));
+
+  // 5. 1-Bar Count-In before Recording
+  await tab('beat');
+  await click('.t-cnt');
+  await click('.t-rec');
+  await click('.t-play');
+  await wait(90);
+  const cntLead = await st('S.nextTime - S.ctx.currentTime');
+  const cntTxt = await root$((r) => r.querySelector('.t-pos').textContent);
+  await click('.t-play');
+  await click('.t-rec');
+  await click('.t-cnt');
+  check('1-bar COUNT-IN schedules 4-beat lead-in before recording', cntLead > 1.5 && /^CNT [1-4]$/.test(cntTxt), `${cntLead.toFixed(2)}s, ${cntTxt}`);
+
+  // 6. Real-Time Hold Erase (ERASE + Pad wipes hits while playing)
+  await S(() => {
+    const S = window.__crate;
+    S.bpm = 180;
+    S.patterns.A.bars = 1;
+    S.patterns.A.rows.kick.fill(2, 0, 16);
+    S.bank = 'B';
+    S.active = true;
+  });
+  await click('.t-play');
+  await root$((r) => r.querySelector('.hold-erase').dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true })));
+  await page.keyboard.down('KeyZ'); // Bank B pad 1 = Kick
+  await wait(550);
+  await page.keyboard.up('KeyZ');
+  await root$((r) => r.querySelector('.hold-erase').dispatchEvent(new PointerEvent('pointerup', { button: 0, bubbles: true })));
+  await click('.t-play');
+  const leftKicks = await st('S.patterns.A.rows.kick.slice(0, 16).filter(Boolean).length');
+  await S(() => { window.__crate.bpm = 90; window.__crate.bank = 'A'; });
+  check('HOLD ERASE + pad wipes kick steps in real time', leftKicks < 16, `${16 - leftKicks} steps erased`);
+
+  // 7. YouTube Timestamp Bookmarks (+ MARK, jump, right-click delete)
+  await tab('sample');
+  await S(() => { const v = document.querySelector('video'); v.currentTime = 1.8; });
+  await click('.mark-add');
+  await wait(50);
+  const markCount1 = await root$((r) => r.querySelectorAll('.mark-chip').length);
+  await S(() => { document.querySelector('video').currentTime = 0.2; });
+  await H.locator('.mark-chip').first().click();
+  await wait(50);
+  const jumpedT = await S(() => document.querySelector('video').currentTime);
+  await H.locator('.mark-chip').first().click({ button: 'right' });
+  await wait(50);
+  const markCount2 = await root$((r) => r.querySelectorAll('.mark-chip').length);
+  check('YouTube timestamp bookmarks add, seek video, and right-click remove', markCount1 === 1 && near(jumpedT, 1.8, 0.35) && markCount2 === 0, `t=${jumpedT.toFixed(2)}s`);
+
+  // 8. Smart 2-Bar Auto-Grab (with manual TAP preserved)
+  await S(() => document.querySelector('video').play());
+  await wait(2400);
+  await click('.auto-2b');
+  await processed();
+  const ag = await st('{ bars: S.loopBars, bpm: S.bpm, sel: S.sel, hasTap: true }');
+  const tapVisible = await root$((r) => !!r.querySelector('.t-tap').offsetParent);
+  check('Smart 2B auto-grab frames a 2-bar loop & keeps manual TAP', ag.bars === 2 && ag.bpm >= 50 && ag.bpm <= 200 && ag.sel[1] > ag.sel[0] && tapVisible, `${ag.bpm} BPM, sel ${ag.sel.map((x) => x.toFixed(2)).join('..')}`);
+  await S(() => document.querySelector('video').pause());
+
+  // 9. New compact rows stay single-line
+  const oneLine2 = (sel) => root$((r, s) => {
+    const row = r.querySelector(s);
+    const kids = [...row.children].filter((el) => el.offsetParent && !el.classList.contains('grow'));
+    const ys = kids.map((el) => { const rc = el.getBoundingClientRect(); return rc.top + rc.height / 2; });
+    return { ok: Math.max(...ys) - Math.min(...ys) <= 8, spread: Math.round(Math.max(...ys) - Math.min(...ys)) };
+  }, sel);
+  const rCap = await oneLine2('.page[data-page=sample] .row.compact');
+  const rNr = await oneLine2('.col-pads .row.perform.pro.compact:nth-of-type(2)');
+  const rNv = await oneLine2('.col-pads .nv-row');
+  check('new SAMPLE & PAD DECK rows fit cleanly on one line', rCap.ok && rNr.ok && rNv.ok, `cap:${rCap.spread} nr:${rNr.spread} nv:${rNv.spread}`);
+});
+
 await section('errors', async () => {
   check('no page errors in the whole run', errors.length === 0, errors.slice(0, 4).join(' | '));
 });

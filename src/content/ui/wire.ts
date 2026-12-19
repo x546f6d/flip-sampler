@@ -3,9 +3,10 @@ import { redo, undo } from '../history';
 import { DSP, FX, NPADS, PAD_DEF, VINTAGE, clone, makePattern } from '../config';
 import { S, curPat } from '../state';
 import { resumeAudio, updateFx } from '../engine';
-import { grabLast, loadSample, snapshot, toggleCapture } from '../capture';
+import { addMark, autoGrab, grabLast, loadSample, normalizeSample, snapshot, toggleCapture } from '../capture';
 import { process, processSoon } from '../process';
 import { songOn, stopBeat, toggleBeat, touchPat } from '../sequencer';
+import { setErasing } from '../live';
 import { applyGroove, bpmFromSample, fitSampleToBpm, setBars, setBpm, tapTempo } from '../kit';
 import { splitStems, toggleStemPreview, useStems } from '../stems';
 import { generateKeys } from '../keys';
@@ -31,6 +32,10 @@ const equalChops = (n) => {
 export function initUiWire() {
   on('.capture', 'click', toggleCapture);
   on('.grab', 'click', grabLast);
+  on('.auto-2b', 'click', () => autoGrab(2));
+  on('.auto-4b', 'click', () => autoGrab(4));
+  on('.mark-add', 'click', addMark);
+  on('.norm', 'click', normalizeSample);
   on('.recent', 'change', (e) => { const r = S.recent[+e.target.value]; e.target.value = ''; if (r) loadSample(r.src, r.name, { recent: false }); });
   on('.play', 'click', () => playSelection());
   on('.loopp', 'click', () => { S.loopPreview = !S.loopPreview; syncSampleControls(); if (S.preview) playSelection(true); });
@@ -88,10 +93,25 @@ export function initUiWire() {
   on('.lv-p', 'change', (e) => { S.levels.param = e.target.value; syncPerform(); changed(); });
   on('.nr', 'click', () => { S.nr.on = !S.nr.on; syncPerform(); changed(); });
   on('.nr-r', 'change', (e) => { S.nr.rate = +e.target.value; changed(); });
+  on('.full-lv', 'click', () => { S.fullLevel = !S.fullLevel; syncPerform(); changed(); toast(S.fullLevel ? 'FULL LEVEL on: every pad hit plays at 100% velocity.' : 'FULL LEVEL off.'); });
+  const holdEr = $('.hold-erase');
+  holdEr.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    try { holdEr.setPointerCapture(e.pointerId); } catch (er) { /* noop */ }
+    setErasing(true);
+    if (!S.playing) toast('Press PLAY, then hold ERASE + any pad to wipe its hits in real time.');
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => holdEr.addEventListener(t, () => setErasing(false)));
+  on('.nv-p', 'change', (e) => { S.nv.param = e.target.value; syncPerform(); changed(); });
+  on('.nv-val', 'input', (e) => { S.nv.val = +e.target.value; syncPerform(); });
+  on('.nv-val', 'change', () => changed());
+  on('.nv-val', 'dblclick', () => { S.nv.val = 0; syncPerform(); changed(); });
 
   // pad page
   $$('.pm').forEach((b) => b.addEventListener('click', () => { S.padParams[S.editPad].mode = b.dataset.mode; renderPadPage(); changed(); }));
   $$('.pc').forEach((b) => b.addEventListener('click', () => { S.padParams[S.editPad].choke = +b.dataset.choke; renderPadPage(); changed(); }));
+  on('.player', 'change', (e) => { S.padParams[S.editPad].layer = +e.target.value; renderPadPage(); changed(); });
   on('.prev', 'click', () => { const P = S.padParams[S.editPad]; P.reverse = !P.reverse; renderPadPage(); changed(); });
   on('.pcopy', 'click', () => { const P = S.padParams[S.editPad]; S.padParams = S.padParams.map(() => ({ ...P })); renderPadPage(); changed(); toast(`Pad ${S.editPad + 1} settings copied to all pads.`); });
   on('.preset', 'click', () => { S.padParams[S.editPad] = { ...PAD_DEF }; renderPadPage(); changed(); });
@@ -107,6 +127,7 @@ export function initUiWire() {
   on('.t-tap', 'click', tapTempo);
   on('.t-bpm', 'change', (e) => { setBpm(+e.target.value); e.target.value = String(S.bpm); });
   on('.t-click', 'click', () => { S.click = !S.click; updateTransport(); changed(); });
+  on('.t-cnt', 'click', () => { S.countIn = !S.countIn; updateTransport(); changed(); toast(S.countIn ? '1-bar COUNT-IN on when recording.' : 'COUNT-IN off.'); });
   on('.t-song', 'click', () => {
     S.song.on = !S.song.on;
     if (S.song.on && !S.song.chain.length) S.song.chain = [S.cur];

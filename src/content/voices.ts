@@ -1,14 +1,15 @@
 import type { PlayOpts, Target, Voice } from './types';
-import { ROWS, attackSec, cutoffHz, decaySec, fadeSec, lfoHz, releaseSec } from './config';
+import { ROWS, attackSec, clamp, cutoffHz, decaySec, fadeSec, lfoHz, releaseSec, xfadeSec } from './config';
 import { S } from './state';
 import { revBuf } from './process';
 import { stepDur } from './sequencer';
 import { animate } from './ui/preview';
 
 // ================================================================ voices
-export function playBuf(ctx, buf, dest, when, gain = 1, offset = 0, dur?: number) {
+export function playBuf(ctx, buf, dest, when, gain = 1, offset = 0, dur?: number, rate = 1) {
   const n = ctx.createBufferSource();
   n.buffer = buf;
+  if (rate !== 1) n.playbackRate.value = rate;
   let out = n;
   if (gain !== 1) {
     const g = ctx.createGain();
@@ -36,12 +37,47 @@ export function levelValue(param, k) {
 export function effParams(i, lvl) {
   const P = { ...S.padParams[i] };
   if (lvl) {
-    if (lvl.p === 'tune') P.tune += lvl.x;
-    else if (lvl.p === 'vol') P.vol *= lvl.x;
-    else if (lvl.p === 'cutoff') P.cutoff = lvl.x;
-    else if (lvl.p === 'decay') P.decay = lvl.x;
+    if (lvl.rel) {
+      if (lvl.p === 'tune') P.tune = clamp(P.tune + lvl.x, -36, 36);
+      else if (lvl.p === 'cutoff') P.cutoff = clamp(P.cutoff + lvl.x, 0, 100);
+      else if (lvl.p === 'decay') P.decay = clamp(P.decay + lvl.x, 0, 100);
+      else if (lvl.p === 'attack') P.attack = clamp(P.attack + lvl.x, 0, 100);
+    } else {
+      if (lvl.p === 'tune') P.tune += lvl.x;
+      else if (lvl.p === 'vol') P.vol *= lvl.x;
+      else if (lvl.p === 'cutoff') P.cutoff = lvl.x;
+      else if (lvl.p === 'decay') P.decay = lvl.x;
+    }
   }
   return P;
+}
+// Equal-power crossfaded seamless loop buffer (cached per AudioContext + buffer + slice + xfade)
+const xfadeCache = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
+function getLoopXfadeBuf(ctx: BaseAudioContext, buf: AudioBuffer, offSec: number, segSec: number, xfSec: number): AudioBuffer | null {
+  const sr = buf.sampleRate;
+  const start = Math.max(0, Math.round(offSec * sr));
+  const segLen = Math.min(buf.length - start, Math.round(segSec * sr));
+  const xf = Math.min(Math.round(xfSec * sr), Math.floor(segLen * 0.45));
+  if (xf < 16 || segLen - xf < 64) return null;
+  let m = xfadeCache.get(ctx);
+  if (!m) { m = new Map(); xfadeCache.set(ctx, m); }
+  const key = `${buf.length}:${start}:${segLen}:${xf}:${S.procVer}:${buf === S.procRev ? 1 : 0}`;
+  const hit = m.get(key);
+  if (hit) return hit;
+  const loopLen = segLen - xf;
+  const out = ctx.createBuffer(buf.numberOfChannels, loopLen, sr);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const src = buf.getChannelData(c);
+    const dst = out.getChannelData(c);
+    dst.set(src.subarray(start, start + loopLen));
+    for (let j = 0; j < xf; j++) {
+      const ang = (j / xf) * Math.PI * 0.5;
+      dst[j] = src[start + j] * Math.sin(ang) + src[start + loopLen + j] * Math.cos(ang);
+    }
+  }
+  if (m.size > 32) m.clear();
+  m.set(key, out);
+  return out;
 }
 // a chop voice with the pad's own tune / filter / envelope / LFO / pan / mode / choke
 export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}): Voice | null {
@@ -62,8 +98,9 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
     tgt.v.choke[P.choke] = [];
   }
   const atk = attackSec(P.attack), rel = releaseSec(P.release);
+  const xfBuf = P.mode === 'loop' && P.loopXfade > 0 ? getLoopXfadeBuf(ctx, buf, off, segBuf, xfadeSec(P.loopXfade)) : null;
   const src = ctx.createBufferSource();
-  src.buffer = buf;
+  src.buffer = xfBuf || buf;
   src.playbackRate.value = rate;
   if (tgt === S.live && S.midi.pitchBend) src.detune.value = S.midi.pitchBend * 200;
   const needFilt = P.cutoff < 100 || P.reso > 0 || P.fenv !== 0 || P.lfoAmt > 0;
@@ -107,18 +144,26 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
   amp.gain.linearRampToValueAtTime(peak, when + atkEff);
   if (P.decay < 100) amp.gain.setTargetAtTime(0, when + atkEff, decaySec(P.decay) / 3);
   if (P.mode === 'loop') {
-    src.loop = true; src.loopStart = off; src.loopEnd = off + segBuf;
-    src.start(when, off);
+    src.loop = true;
+    if (xfBuf) { src.loopStart = 0; src.loopEnd = xfBuf.duration; src.start(when, 0); }
+    else { src.loopStart = off; src.loopEnd = off + segBuf; src.start(when, off); }
   } else {
     src.start(when, off, segBuf);
   }
+  // Simultaneous play (MPC pad layering): optionally trigger a second pad at the exact same moment
+  const layerIdx = !o.noLayer && P.layer > 0 ? P.layer - 1 : -1;
+  const partner = layerIdx >= 0 && layerIdx !== i && padRegion(layerIdx)
+    ? playPad(tgt, layerIdx, when, { ...o, noLayer: true })
+    : null;
   const voice: Voice = {
     done: false,
     setDetune(cents: number, t: number) {
+      if (partner?.setDetune) partner.setDetune(cents, t);
       if (voice.done) return;
       try { src.detune.setTargetAtTime(cents, Math.max(t, when), 0.008); } catch (e) { /* noop */ }
     },
     release(t) {
+      if (partner) partner.release(t);
       if (P.mode === 'oneshot' || voice.done) return;
       voice.done = true;
       const rt = Math.max(t, when);
@@ -129,6 +174,7 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
       if (lfo) try { lfo.stop(end); } catch (e) { /* noop */ }
     },
     kill(t) {
+      if (partner) partner.kill(t);
       if (voice.done && voice.endAt <= t) return;
       voice.done = true;
       if (t <= when) {
@@ -163,12 +209,13 @@ export function playPad(tgt: Target, i: number, when: number, o: PlayOpts = {}):
   if (tgt === S.live) { S.playhead = { t0: when, from: a, to: z, rate, rev: P.reverse, buf, loop: P.mode === 'loop' && dur == null }; animate(); }
   return voice;
 }
-export function playDrum(tgt, ri, when, vel = 1) {
+export function playDrum(tgt, ri, when, vel = 1, tune = 0) {
   const buf = S.kitBuffers[ri];
   if (!buf) return null;
   const t = Math.max(when, tgt.ctx.currentTime);
   if (ROWS[ri] === 'hat' && tgt.v.open) { try { tgt.v.open.stop(t); } catch (e) { /* noop */ } tgt.v.open = null; }
-  const n = playBuf(tgt.ctx, buf, tgt.drumBus, t, vel);
+  const rate = tune ? Math.pow(2, tune / 12) : 1;
+  const n = playBuf(tgt.ctx, buf, tgt.drumBus, t, vel, 0, undefined, rate);
   if (ROWS[ri] === 'open') tgt.v.open = n;
   return n;
 }

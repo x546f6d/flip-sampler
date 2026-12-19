@@ -1,11 +1,11 @@
-import type { Hit, SeqEvent, Target, Voice } from './types';
+import type { Hit, Level, SeqEvent, Target, Voice } from './types';
 import { PERF, Q_OPTS, ROWS, TRACKS } from './config';
 import { S } from './state';
 import { initAudio, resumeAudio, updateNoise } from './engine';
 import { duck, effParams, levelValue, padRegion, playDrum, playPad } from './voices';
 import { audible, locate, patSteps, posNow, startFreeRun, startLoop, stepDur, stopFreeRun, touchPat } from './sequencer';
 import { changed } from './projects';
-import { $$ } from './ui/panel';
+import { $, $$ } from './ui/panel';
 import { flashPad, padEls, renderChopSelector } from './ui/pads';
 import { renderPadPage } from './ui/knobs';
 import { renderGrid, renderMutes } from './ui/grid';
@@ -20,10 +20,46 @@ function buildHit(i: number, vel: number): Hit | null {
   if (S.levels.on) return padRegion(S.editPad) ? { k: 'chop', i: S.editPad, pad: i, vel, lvl: { p: S.levels.param, x: levelValue(S.levels.param, i) } } : null;
   return padRegion(i) ? { k: 'chop', i, pad: i, vel } : null;
 }
+export function nvLevel(): Level | null {
+  const { param, val } = S.nv;
+  if (!param || param === 'off' || !val) return null;
+  const x = param === 'tune' ? Math.round((val / 100) * 12) : Math.round((val / 100) * 60);
+  return x ? { p: param, x, rel: true } : null;
+}
+export function withNv(h: Hit): Hit {
+  if (h.lvl) return h;
+  const nv = nvLevel();
+  return nv ? { ...h, lvl: nv } : h;
+}
+export function setErasing(on: boolean) {
+  if (S.erasing === on) return;
+  S.erasing = on;
+  const b = $('.hold-erase');
+  if (b) b.classList.toggle('on', on);
+  if (!on) {
+    [...S.held.entries()].forEach(([k, h]) => { if (h.erase) padUp(k); });
+  }
+}
+export function eraseStep(pat: any, local: number, h: Hit): boolean {
+  let dirty = false;
+  if (h.k === 'drum') {
+    const r = ROWS[h.i];
+    if (pat.rows[r][local]) { pat.rows[r][local] = 0; dirty = true; }
+  } else if (pat.chops[local] === h.i + 1) {
+    pat.chops[local] = 0;
+    dirty = true;
+  }
+  const before = pat.events.length;
+  pat.events = pat.events.filter((e) => !(e.k === h.k && e.i === h.i && Math.floor(e.t + 1e-6) === local));
+  if (pat.events.length !== before) dirty = true;
+  if (dirty) { touchPat(pat); renderGrid(); changed(); }
+  return dirty;
+}
 export function triggerHit(tgt: Target, h: Hit, when: number, live = false, len?: number): Voice | null {
   if (h.k === 'drum') {
     if (h.i === 0) duck(tgt, when);
-    return playDrum(tgt, h.i, when, h.vel);
+    const tune = h.lvl && h.lvl.p === 'tune' ? h.lvl.x : 0;
+    return playDrum(tgt, h.i, when, h.vel, tune);
   }
   return playPad(tgt, h.i, when, { vel: h.vel, lvl: h.lvl, live, len: live ? undefined : len });
 }
@@ -63,23 +99,34 @@ async function wakeAndTrigger(i: number, vel: number, key: string, solo: boolean
 }
 export function padDown(i: number, vel: number, key: string, solo = false) {
   if (!S.ctx) initAudio();
-  if (S.ctx.state !== 'running') { wakeAndTrigger(i, vel, key, solo); return; }
+  const v = S.fullLevel ? 1 : vel;
+  if (S.ctx.state !== 'running') { wakeAndTrigger(i, v, key, solo); return; }
   if (S.held.has(key)) return;
-  padDownNow(i, vel, key, solo);
+  padDownNow(i, v, key, solo);
 }
 export function padDownChromatic(midiNote: number, vel: number, key: string) {
   if (!S.ctx) initAudio();
+  const v = S.fullLevel ? 1 : vel;
   const semi = Math.max(-36, Math.min(36, midiNote - 60));
-  if (S.ctx.state !== 'running') { wakeAndTrigger(S.editPad, vel, key, false, semi); return; }
+  if (S.ctx.state !== 'running') { wakeAndTrigger(S.editPad, v, key, false, semi); return; }
   if (S.held.has(key)) return;
-  padDownNow(S.editPad, vel, key, false, semi);
+  padDownNow(S.editPad, v, key, false, semi);
 }
 function padDownNow(i: number, vel: number, key: string, solo: boolean, chromaSemi?: number) {
   if (chromaSemi == null && S.bank === 'C') return performDown(i, key, !!solo);
-  const h: Hit | null = chromaSemi != null
+  const raw: Hit | null = chromaSemi != null
     ? (padRegion(i) ? { k: 'chop', i, pad: i, vel, lvl: { p: 'tune', x: chromaSemi } } : null)
     : buildHit(i, vel);
-  if (!h) return;
+  if (!raw) return;
+  if (S.erasing && S.playing && chromaSemi == null) {
+    const eh: Hit = { ...raw, key, erase: true };
+    S.held.set(key, eh);
+    if (padEls[eh.pad]) padEls[eh.pad].classList.add('down');
+    const gp = Math.floor(posNow() + 1e-6);
+    if (gp >= 0) { const L = locate(gp, true); eraseStep(L.pat, L.local, eh); }
+    return;
+  }
+  const h = chromaSemi == null ? withNv(raw) : raw;
   h.key = key;
   S.held.set(key, h);
   const hadPreview = !!S.preview;
@@ -90,7 +137,7 @@ function padDownNow(i: number, vel: number, key: string, solo: boolean, chromaSe
     if (!S.playing) startFreeRun();
   } else {
     h.voice = triggerHit(S.live, h, S.ctx.currentTime, true);
-    if (S.rec.armed && S.playing) h.ev = recordHit(h, posNow());
+    if (S.rec.armed && S.playing && posNow() >= -0.05) h.ev = recordHit(h, Math.max(0, posNow()));
     flashPad(h.pad);
   }
   if (padEls[h.pad]) padEls[h.pad].classList.add('down');

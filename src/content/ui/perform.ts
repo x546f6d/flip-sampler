@@ -49,7 +49,7 @@ export function initUiPerform() {
   on('.z-out', 'click', () => zoomAt(center(), 2));
   on('.z-fit', 'click', () => setWaveView(0, 1));
   on('.z-sel', 'click', () => { const pad = (S.sel[1] - S.sel[0]) * 0.03; setWaveView(S.sel[0] - pad, S.sel[1] + pad); });
-  [['pitch', 'PITCH'], ['speed', 'SPEED'], ['formant-shift', 'FORMANT'], ['filter', 'FILTER'], ['rate', 'RATE'], ['bits', 'BITS'], ['swing', 'SWING'], ['hum', 'HUMANIZE'], ['dvol', 'DRUMS VOL'], ['svol', 'SAMPLE VOL'], ['kvol', 'KEYS VOL']]
+  [['pitch', 'PITCH'], ['speed', 'SPEED'], ['formant-shift', 'FORMANT'], ['filter', 'FILTER'], ['rate', 'RATE'], ['bits', 'BITS'], ['swing', 'SWING'], ['hum', 'HUMANIZE'], ['dvol', 'DRUMS VOL'], ['svol', 'SAMPLE VOL'], ['kvol', 'KEYS VOL'], ['nv-val', 'NOTE VARIATION']]
     .forEach(([cls, label]) => {
       const el = $('.' + cls);
       el.dataset.learn = 'fader.' + cls;
@@ -58,8 +58,8 @@ export function initUiPerform() {
         apply: (v) => { const min = +el.min, max = +el.max, step = +el.step || 1; el.value = Math.round((min + v * (max - min)) / step) * step; el.dispatchEvent(new Event('input')); },
       });
     });
-  [['.t-play', 'PLAY / STOP'], ['.t-rec', 'REC'], ['.t-click', 'CLICK'], ['.t-song', 'SONG'], ['.t-tap', 'TAP TEMPO'], ['.capture', 'CAPTURE'], ['.grab', 'LAST 15S'],
-    ['.play', 'PREVIEW'], ['.nr', 'NOTE REPEAT'], ['.lv', '16 LEVELS'], ['.loops', 'LOOP SAMPLE'], ['.gen', 'GENERATE KEYS'], ['.unmute', 'UNMUTE ALL'],
+  [['.t-play', 'PLAY / STOP'], ['.t-rec', 'REC'], ['.t-click', 'CLICK'], ['.t-cnt', 'COUNT-IN'], ['.t-song', 'SONG'], ['.t-tap', 'TAP TEMPO'], ['.capture', 'CAPTURE'], ['.grab', 'LAST 15S'],
+    ['.play', 'PREVIEW'], ['.nr', 'NOTE REPEAT'], ['.lv', '16 LEVELS'], ['.full-lv', 'FULL LEVEL'], ['.loops', 'LOOP SAMPLE'], ['.gen', 'GENERATE KEYS'], ['.unmute', 'UNMUTE ALL'],
     ['.bank[data-bank="A"]', 'BANK A'], ['.bank[data-bank="B"]', 'BANK B'], ['.bank[data-bank="C"]', 'BANK C'],
     ...['sat', 'lofi', 'delay', 'reverb', 'side'].map((m) => [`.fxon[data-mod="${m}"]`, `${m.toUpperCase()} ON`]),
     ...PATS.map((p) => [`.patb[data-pat="${p}"]`, `PATTERN ${p}`])]

@@ -37,9 +37,10 @@ export const padKey = (i) => KEYROWS[Math.floor(i / 4)][i % 4];
 export const Q_OPTS: [string, number][] = [['OFF', 0], ['1/8', 2], ['1/8T', 4 / 3], ['1/16', 1], ['1/16T', 2 / 3], ['1/32', 0.5]];
 export const NR_OPTS: [string, number][] = [['1/4', 4], ['1/8', 2], ['1/8T', 4 / 3], ['1/16', 1], ['1/16T', 2 / 3], ['1/32', 0.5]];
 export const SWING_CYCLE: (number | null)[] = [null, 50, 54, 58, 62, 66, 70, 75];
-export const PAD_DEF = { tune: 0, vol: 100, pan: 0, attack: 0, decay: 100, release: 15, cutoff: 100, reso: 0, fenv: 0, lfoRate: 35, lfoAmt: 0, mode: 'oneshot', choke: 1, reverse: false, fadeOut: 0 };
+export const PAD_DEF = { tune: 0, vol: 100, pan: 0, attack: 0, decay: 100, release: 15, cutoff: 100, reso: 0, fenv: 0, lfoRate: 35, lfoAmt: 0, mode: 'oneshot', choke: 1, reverse: false, fadeOut: 0, loopXfade: 0, layer: 0 };
 export const TRACKS = [...ROWS, 'chops', 'loop', 'keys']; // mute / solo targets
 export const fadeSec = (v) => Math.pow(v / 100, 2) * 0.5;
+export const xfadeSec = (v) => (v / 100) * 0.1; // 0..100 ms loop crossfade
 
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const clone = (o) => JSON.parse(JSON.stringify(o));

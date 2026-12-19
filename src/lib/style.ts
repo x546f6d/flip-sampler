@@ -48,6 +48,13 @@ header{display:flex;align-items:center;gap:12px;padding:10px 14px 8px;cursor:gra
 .dchip.warming{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,inset 0 -2px 0 #d9a72f;animation:warmPulse .65s ease-in-out infinite}
 .dchip.ready{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,inset 0 -2px 0 #7fa328}
 .dchip:active{cursor:grabbing}
+.marks-row{flex-wrap:nowrap}
+.mark-list{display:flex;flex-wrap:wrap;gap:3px;align-items:center;min-width:0;flex:1}
+.mark-chip{font:700 8.5px ui-monospace,Menlo,monospace}
+.nv-row{flex-wrap:nowrap}
+.nv-row .nv-val{flex:1;min-width:60px;height:18px}
+.nv-row .nv-v{font-style:normal;min-width:44px;text-align:right;padding:2px 4px;font-size:9px}
+.hold-erase.on{background:#ff3b24;color:#fff;border-color:#7d1f16;box-shadow:0 0 8px rgba(255,59,36,.7)}
 @keyframes warmPulse{50%{filter:brightness(1.09);opacity:.78}}
 .lanes-row .laneb.sel{background:linear-gradient(#f2c14e,#d9a72f);border-color:#9a7418}
 .lane{display:grid;grid-template-columns:54px repeat(16,1fr) 26px 16px 16px;gap:3px;height:52px;padding:4px 8px;margin-bottom:8px;background:#3b3a37;border-radius:6px;cursor:ns-resize;touch-action:none;user-select:none}

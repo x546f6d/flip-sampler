@@ -2,7 +2,7 @@ import { clamp } from '../config';
 import { S } from '../state';
 import { initAudio, resumeAudio } from '../engine';
 import { connectMidi } from '../midi';
-import { releaseAllPads } from '../live';
+import { releaseAllPads, setErasing } from '../live';
 import { prefsSoon, restoreSession } from '../projects';
 import { $ } from './panel';
 import { releasePerfHolds } from './perform';
@@ -24,6 +24,7 @@ export function setView(v) {
     if (S.midi.auto && !S.midi.direct && !S.midi.blocked) connectMidi(true);
     if (S.playing || S.preview) animate();
   } else {
+    setErasing(false);
     releasePerfHolds();
     releaseAllPads();
   }

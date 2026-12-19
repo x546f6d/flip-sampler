@@ -18,7 +18,7 @@ interface Entry { state: string; parts: Record<string, string>; src: Float32Arra
 const MERGE_MS = 450; // changes closer together than this become one undo step
 const MAX_STEPS = 200;
 // what counts as an edit; the rest (which pattern is shown, pad bank, metronome...) is just navigation
-const SKIP = ['cur', 'bank', 'click', 'snap', 'levels', 'nr', 'rec', 'v', 'exportFormat'];
+const SKIP = ['cur', 'bank', 'click', 'countIn', 'fullLevel', 'nv', 'snap', 'levels', 'nr', 'rec', 'v', 'exportFormat'];
 const SOUND = ['sel', 'pitch', 'speed', 'link', 'reverse', 'filter', 'rate', 'bits', 'hq', 'formant', 'formantShift'];
 
 let base: Entry | null = null; // the state as of the last undo step

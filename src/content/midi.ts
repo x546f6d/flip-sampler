@@ -92,7 +92,7 @@ function noteOn(n, v) {
   }
   const id = S.midi.map['note:' + n];
   if (id && LEARN.has(id)) return LEARN.get(id).apply(1, 'on');
-  const vel = S.midi.vel === 'full' ? 1 : Math.max(0.12, Math.pow(v / 127, 0.8));
+  const vel = (S.fullLevel || S.midi.vel === 'full') ? 1 : Math.max(0.12, Math.pow(v / 127, 0.8));
   if (S.midi.mode === 'chromatic') {
     padDownChromatic(n, vel, 'n' + n);
     return;

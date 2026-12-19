@@ -29,6 +29,8 @@ export function updateTransport() {
   $('.t-rec').classList.toggle('on', S.rec.armed);
   $('.t-rec').classList.toggle('blink', S.rec.armed && S.playing);
   $('.t-click').classList.toggle('on', S.click);
+  const cnt = $('.t-cnt');
+  if (cnt) cnt.classList.toggle('on', S.countIn);
   $('.t-song').classList.toggle('on', S.song.on);
   renderPatButtons();
 }
@@ -92,6 +94,18 @@ export function syncPerform() {
   $('.lv-p').value = S.levels.param;
   $('.nr').classList.toggle('on', S.nr.on);
   $('.nr-r').value = String(S.nr.rate);
+  const fl = $('.full-lv');
+  if (fl) fl.classList.toggle('on', S.fullLevel);
+  const er = $('.hold-erase');
+  if (er) er.classList.toggle('on', S.erasing);
+  const nvp = $('.nv-p'), nvv = $('.nv-val'), nvTxt = $('.nv-v');
+  if (nvp) nvp.value = S.nv.param;
+  if (nvv) { nvv.value = String(S.nv.val); nvv.disabled = S.nv.param === 'off'; }
+  if (nvTxt) {
+    if (S.nv.param === 'off' || S.nv.val === 0) nvTxt.textContent = S.nv.param === 'off' ? 'OFF' : '0';
+    else if (S.nv.param === 'tune') { const st = Math.round((S.nv.val / 100) * 12); nvTxt.textContent = `${st > 0 ? '+' : ''}${st}ST`; }
+    else { const d = Math.round((S.nv.val / 100) * 60); nvTxt.textContent = `${d > 0 ? '+' : ''}${d}`; }
+  }
   renderPads();
 }
 

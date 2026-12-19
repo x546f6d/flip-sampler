@@ -3,7 +3,7 @@ import { KEYROWS } from '../config';
 import { S } from '../state';
 import { resumeAudio } from '../engine';
 import { stopBeat, toggleBeat } from '../sequencer';
-import { padDown, padUp, isKeyActive, releaseAllPads } from '../live';
+import { padDown, padUp, isKeyActive, releaseAllPads, setErasing } from '../live';
 import { stopStemPreview } from '../stems';
 import { host } from './panel';
 import { releasePerfHolds } from './perform';
@@ -37,6 +37,7 @@ export function initUiKeyboard() {
     S.active = e.composedPath().includes(host);
   }, true);
   window.addEventListener('keyup', (e) => {
+    if (e.code === 'Backspace' && S.erasing) { setErasing(false); e.stopImmediatePropagation(); return; }
     const pi = padForCode(e.code);
     if (pi >= 0 && isKeyActive('k' + e.code)) { padUp('k' + e.code); e.stopImmediatePropagation(); return; }
     if (!e.composedPath().includes(host) && S.active && S.view === 'open' && !isTyping(e) && (pi >= 0 || e.code === 'Space')) e.stopImmediatePropagation();
@@ -57,6 +58,7 @@ export function initUiKeyboard() {
       let handled = true;
       const pi = padForCode(e.code);
       if (pi >= 0) { if (!e.repeat) padDown(pi, e.shiftKey ? 0.55 : 1, 'k' + e.code, e.shiftKey); }
+      else if (e.code === 'Backspace' && S.pro) { if (!e.repeat) setErasing(true); }
       else if (e.code === 'Space') { if (!e.repeat) toggleBeat(); }
       else if (e.code === 'KeyP') { if (!e.repeat) playSelection(); }
       else if (e.key === 'Escape') { stopPreview(); stopStemPreview(); if (S.playing) stopBeat(); }
@@ -66,5 +68,5 @@ export function initUiKeyboard() {
   }, true);
   // keys typed inside inputs/sliders reach their controls, then stop at the panel (unused keys on buttons still reach YouTube)
   ['keydown', 'keyup', 'keypress'].forEach((t) => host.addEventListener(t, (e) => { if (isControlFocused(e)) e.stopPropagation(); }));
-  window.addEventListener('blur', () => { releaseAllPads(); releasePerfHolds(); });
+  window.addEventListener('blur', () => { setErasing(false); releaseAllPads(); releasePerfHolds(); });
 }

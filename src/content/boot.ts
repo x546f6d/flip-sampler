@@ -1,7 +1,7 @@
 import { DISK, DR, MAXSTEPS, RECENT_BYTES, ROWS, UNDO_BYTES, audioBytes, prefs } from './config';
 import { S } from './state';
 import { resetCapture } from './engine';
-import { loadSample } from './capture';
+import { loadMarks, loadSample } from './capture';
 import { applyState, flushAutosave, renderAll } from './projects';
 import { host } from './ui/panel';
 import { connectMidi, midiPrefs, renderMidi } from './midi';
@@ -37,6 +37,7 @@ export function initBoot() {
     if (!meta) S.audioLoaded = true; // nothing to restore
     setView(S.view); // audio + the "last 15 s" buffer start the first time FLIP is opened in this tab
     bootDone();
+    loadMarks();
     const mp = await midiPrefs.get();
     ['padNotes', 'vel', 'mode', 'map', 'clock'].forEach((k) => { if (mp[k] != null) S.midi[k] = mp[k]; });
     S.midi.auto = !!mp.auto;
@@ -44,7 +45,7 @@ export function initBoot() {
     if (mp.auto && S.view === 'open') connectMidi(true); // permission was given before: reconnect silently
     if (location.hostname === 'localhost') { window.__crate = S; window.__flip = { S, loadSample, audioBytes, UNDO_BYTES, RECENT_BYTES }; } // test hooks (local test page only)
     window.addEventListener('pagehide', flushAutosave);
-    window.addEventListener('yt-navigate-finish', resetCapture);
+    window.addEventListener('yt-navigate-finish', () => { resetCapture(); loadMarks(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) flushAutosave(); });
     document.addEventListener('play', () => { if (S.ctx && S.ctx.state !== 'running') S.ctx.resume().catch(() => {}); }, true);
   })();

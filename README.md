@@ -36,7 +36,7 @@ the thin overview strip to jump around, and use − + SEL FIT under the screen. 
 every cut on a zero crossing so chops never click, and **← / →** nudges the active chop (`Shift` = larger step, `Alt` = end edge).
 
 **SAMPLE**
-- **CAPTURE** records the video; **LAST 15S** grabs what just played. Drag on the LCD to pick your part, **CROP** to zoom in.
+- **CAPTURE** records the video; **LAST 15S** grabs what just played; **2B / 4B** smart auto-grab detects tempo and frames a 2-bar or 4-bar loop (manual **TAP** is always right there if you prefer). **+ MARK** saves YouTube timestamps per video so you can jump back instantly. **NORM** normalizes quiet samples to `-0.5 dB` (undoable). Drag on the LCD to pick your part, **CROP** to zoom in.
 - **PITCH / SPEED / FILTER / RATE / BITS** (double-click to reset). **VINYL** links pitch + speed.
   **VINTAGE** cycles classic crunch settings (40K 12-bit, 26K 12-bit, 16K 8-bit).
 - With VINYL off: **HQ** uses a smoother pitch/stretch engine (best on chords, pads and voices), and **KEEP VOICE**
@@ -49,11 +49,11 @@ every cut on a zero crossing so chops never click, and **← / →** nudges the 
 - **BANK A** = your chops, **BANK B** = the drum kit on pads 1-6, **BANK C** = perform: pads 1-9 mute tracks
   (kick, snare, hat, open, perc, perc, chops, loop, keys; Shift = solo), pad 12 tape stop, pads 13-16 stutter.
 - **16 LEVELS** spreads the selected pad over all 16 pads by tune, volume, filter or decay.
-- **NOTE REPEAT**: hold a pad to retrigger it at 1/4 to 1/32 (triplets too), in time and with swing.
+- **NOTE REPEAT**: hold a pad to retrigger it at 1/4 to 1/32 (triplets too), in time and with swing. **FULL LVL** locks hits to 100% velocity; **VAR** (MPC Note Variation slider) modulates tune/filter/decay/attack live while playing or repeating; **HOLD ERASE** (or hold **Backspace**) + a pad wipes its hits in real time while playing.
 
 **PAD** (edits the last pad you hit)
-- Tune (±24 st), volume, pan · attack (fade in), decay, release, fade out · cutoff, resonance, filter envelope, LFO rate/amount.
-- Mode: ONE-SHOT, GATE (plays while held), LOOP (loops while held). Choke groups 1-4 (or off), reverse,
+- Tune (±24 st), volume, pan · attack (fade in), decay, release, fade out, **loop crossfade (XFADE)** · cutoff, resonance, filter envelope, LFO rate/amount.
+- Mode: ONE-SHOT, GATE (plays while held), LOOP (seamless crossfaded loop while held). Choke groups 1-4 (or off), **LAYER** (Simultaneous Play to stack two pads on one hit), reverse,
   copy settings to all pads.
 
 **STEMS**: split a selection into drums / bass / vocals / music, mute/solo, USE AS SAMPLE.
@@ -72,8 +72,7 @@ every cut on a zero crossing so chops never click, and **← / →** nudges the 
   steps to draw values. Double-click a step to reset it.
 - **GROOVE FROM SAMPLE**: once the sample is in time (FIT TO BPM or MATCH BPM), FLIP reads where its hits land and
   moves the drums and chops the same way, so they sit in the sample's pocket. Tracks with their own swing keep it.
-- Live recording: arm **REC**, press **PLAY**, play the pads. Hits are quantized (**REC QUANTIZE**) and shown as dots.
-  **UNDO TAKE** removes the last pass, **ERASE REC** clears recorded hits.
+- Live recording: arm **REC** (with optional 1-bar **COUNT-IN**), press **PLAY**, play the pads. Hits are quantized (**REC Q**) and shown as dots. Hold **ERASE** (or **Backspace**) + any pad while playing to wipe just that pad’s hits in real time. **UNDO TAKE** removes the last pass, **ERASE REC** clears recorded hits.
 - **SONG**: build a chain like A A B A, turn on SONG in the transport. Exports then render the whole song.
 - Kits: Neo Soul, Boom Bap, Dilla Feel, House, or your own one-shots. Loop sample, fit/match BPM, mixer.
 

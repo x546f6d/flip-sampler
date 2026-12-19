@@ -3,10 +3,11 @@ import { DR, KEYS, MAXSTEPS, NR_OPTS, PATS, ROWS, TRACKS, hash01 } from './confi
 import { S } from './state';
 import { resumeAudio, updateNoise } from './engine';
 import { click, duck, playBuf, playDrum, playPad } from './voices';
-import { recordHit, triggerHit } from './live';
+import { eraseStep, recordHit, setErasing, triggerHit, withNv } from './live';
 import { stopStemPreview } from './stems';
 import { stopCratePreview } from './crate';
 import { keysSound } from './keys';
+import { $ } from './ui/panel';
 import { flashPad } from './ui/pads';
 import { renderPatButtons, showPosition } from './ui/grid';
 import { updateTransport } from './ui/updaters';
@@ -99,6 +100,10 @@ export function scheduleStep(tgt: Target, gpos: number, t: number, opts: StepOpt
   const hum = (k) => (S.humanize ? (hash01(gpos * 13 + k) * 2 - 1) * (S.humanize / 1000) : 0);
   const ok = (tr) => !opts.mutes || audible(tr);
   const drumOK = (ri) => opts.drums && (opts.drumRow == null || opts.drumRow === ri) && ok(ROWS[ri]);
+  // Real-time MPC Hold Erase: wipe matching programmed & recorded hits as the playhead passes
+  if (live && S.playing && S.held.size) {
+    S.held.forEach((h) => { if (h.erase) eraseStep(pat, local, h); });
+  }
   if (!opts.repeatOnly) {
     // programmed drum steps
     ROWS.forEach((r, ri) => {
@@ -125,7 +130,8 @@ export function scheduleStep(tgt: Target, gpos: number, t: number, opts: StepOpt
       const when = t + (e.t - local) * sd + swOf(key, e.t);
       if (e.k === 'drum') {
         if (e.i === 0 && ok(ROWS[0])) duck(tgt, when);
-        if (drumOK(e.i)) playDrum(tgt, e.i, when + hum(20 + e.i), e.v);
+        const tune = e.lvl && e.lvl.p === 'tune' ? e.lvl.x : 0;
+        if (drumOK(e.i)) playDrum(tgt, e.i, when + hum(20 + e.i), e.v, tune);
       } else if (opts.chops && ok('chops')) {
         playPad(tgt, e.i, when, { vel: e.v, len: e.len != null ? e.len * sd : null, lvl: e.lvl });
       }
@@ -156,9 +162,10 @@ export function scheduleStep(tgt: Target, gpos: number, t: number, opts: StepOpt
       const sw = Math.abs(p - rp) < 1e-6 && rp % 2 ? ((S.swing - 50) / 25) * 0.5 * sd : 0;
       const when = t + (p - gpos) * sd + sw;
       S.held.forEach((h) => {
-        if (h.perf) return;
-        triggerHit(S.live, h, when, false, rate * sd * 0.95);
-        if (S.rec.armed && S.playing) recordHit(h, p, rate * 0.95);
+        if (h.perf || h.erase) return;
+        const hit = withNv({ ...h, lvl: h.lvl && !h.lvl.rel ? h.lvl : undefined });
+        triggerHit(S.live, hit, when, false, rate * sd * 0.95);
+        if (S.rec.armed && S.playing) recordHit(hit, p, rate * 0.95);
         setTimeout(() => flashPad(h.pad), Math.max(0, (when - S.ctx.currentTime) * 1000));
       });
     }
@@ -172,8 +179,24 @@ function startClock(freeRun = false) {
   clearInterval(S.timer);
   const gen = ++playGen;
   S.pos = 0;
-  S.nextTime = S.ctx.currentTime + 0.06;
-  S.anchor = { time: S.nextTime, pos: 0 };
+  const t0 = S.ctx.currentTime + 0.06;
+  let startAt = t0;
+  if (!freeRun && S.countIn && S.rec.armed) {
+    const beatSec = stepDur() * 4;
+    for (let b = 0; b < 4; b++) {
+      const bt = t0 + b * beatSec;
+      click(bt, b === 0);
+      setTimeout(() => {
+        if (gen !== playGen || !S.playing) return;
+        const pos = $('.t-pos'), lcd = $('.lcd-pos');
+        if (pos) pos.textContent = `CNT ${b + 1}`;
+        if (lcd) lcd.textContent = `COUNT-IN ${b + 1}/4`;
+      }, Math.max(0, (bt - S.ctx.currentTime) * 1000));
+    }
+    startAt = t0 + 4 * beatSec;
+  }
+  S.nextTime = startAt;
+  S.anchor = { time: startAt, pos: 0 };
   if (!freeRun) {
     S.playLetter = S.cur; S.patStart = 0; S.queued = null;
     PATS.forEach((p) => S.patterns[p].events.forEach((e) => { delete e.recAt; }));
@@ -224,6 +247,7 @@ export async function toggleBeat() {
 export function stopBeat() {
   playGen++;
   S.playing = false;
+  setErasing(false);
   clearInterval(S.timer);
   stopCratePreview();
   const now = S.ctx.currentTime;
