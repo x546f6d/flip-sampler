@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "FLIP Sampler",
   "short_name": "FLIP",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Sample any YouTube video on a vintage-style sampler: 16 pads with per-pad tune/filter/envelopes, live recording, note repeat, song mode, stems, FX, chord generator, projects, WAV + MIDI export.",
   "icons": {
     "16": "icons/icon16.png",
