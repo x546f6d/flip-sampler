@@ -69,10 +69,10 @@ export function initUiPanel() {
     </nav>
     <div class="transport">
       <button class="k dark t-play" title="Play / stop (Space)">▶ PLAY</button>
-      <button class="k red t-rec pro" title="Arm recording: pad hits while playing are recorded into the pattern">${LED}REC</button>
+      <button class="k red t-rec" title="Arm recording: pad hits while playing are recorded into the pattern">${LED}REC</button>
       <button class="k sm t-tap" title="Tap 4 times to set the tempo">TAP</button>
       <input type="number" class="lcdbox t-bpm" min="50" max="200" step="0.1" title="BPM"><span class="lbl">BPM</span>
-      <button class="k sm t-click pro" title="Metronome">${LED}CLICK</button>
+      <button class="k sm t-click" title="Metronome">${LED}CLICK</button>
       <button class="k sm t-song pro" title="Play the song chain instead of one pattern">${LED}SONG</button>
       <span class="grow"></span>
       <span class="lcdbox t-pos">A 1.1</span>
@@ -182,7 +182,7 @@ export function initUiPanel() {
       <div class="lane pro" role="group" aria-label="Step lane: drag up and down to set each step"></div>
       <div class="note para">CLICK STEP = HIT · AGAIN = GHOST · AGAIN = OFF · DOT = RECORDED HIT · RIGHT COLUMN = SWING PER TRACK (G = GLOBAL). CLICK A NAME TO HEAR IT, DROP A WAV ON IT TO REPLACE.</div>
       <div class="chop-sel"><span class="lbl">CHOPS ROW PLAYS PAD</span><div class="chop-pads"></div></div>
-      <div class="row pro compact">
+      <div class="row compact">
         <span class="lbl">REC Q</span><select class="lcdsel recq" aria-label="Record quantize">${opts(Q_OPTS)}</select>
         <button class="k sm t-cnt" title="1-bar metronome count-in before recording starts">${LED}COUNT-IN</button>
         <span class="grow"></span>
@@ -201,7 +201,7 @@ export function initUiPanel() {
         <label class="mini"><span class="lbl">DRUMS</span><input type="range" class="dvol" aria-label="Drums volume" min="0" max="1.5" step="0.01"></label>
         <label class="mini"><span class="lbl">SAMPLE</span><input type="range" class="svol" aria-label="Sample volume" min="0" max="1.5" step="0.01"></label>
         <label class="mini"><span class="lbl">KEYS</span><input type="range" class="kvol" aria-label="Keys volume" min="0" max="1.5" step="0.01"></label>
-        <label class="mini pro"><span class="lbl">CLICK</span><input type="range" class="cvol" aria-label="Metronome click volume" min="0" max="1.5" step="0.01"></label>
+        <label class="mini"><span class="lbl">CLICK</span><input type="range" class="cvol" aria-label="Metronome click volume" min="0" max="1.5" step="0.01"></label>
       </div>
       <div class="row pro"><span class="lbl">LOOP</span><button class="mb wide" data-track="loop" data-learn="mute.loop">M</button><button class="sb wide" data-track="loop" data-learn="solo.loop">S</button>
         <span class="lbl">KEYS</span><button class="mb wide" data-track="keys" data-learn="mute.keys">M</button><button class="sb wide" data-track="keys" data-learn="solo.keys">S</button>
@@ -299,9 +299,7 @@ export function initUiPanel() {
         <button class="k sm nr" title="Hold a pad to retrigger it in time">${LED}NOTE REPEAT</button>
         <select class="lcdsel nr-r" aria-label="Note repeat rate">${opts(NR_OPTS)}</select>
         <span class="grow"></span>
-        <button class="k sm full-lv" title="Lock every pad hit to 100% velocity (keyboard, mouse & MIDI)">${LED}FULL LVL</button>
         <button class="k sm hold-erase" title="Hold while playing (or hold Backspace) + hold any pad to erase its hits in real time">${LED}ERASE</button>
-        <button class="k sm clr-rec" title="Clear all recorded pad hits in this pattern (undoable with Ctrl+Z)">CLR REC</button>
       </div>
       <div class="row nv-row pro compact">
         <span class="lbl" title="MPC Note Variation slider: modulate live hits & Note Repeat">VAR</span>
@@ -309,9 +307,12 @@ export function initUiPanel() {
         <input type="range" class="nv-val" aria-label="Note Variation slider" min="-100" max="100" step="1" value="0" title="Double-click to center">
         <em class="lcdbox nv-v">0</em>
       </div>
-      <div class="row">
-        <span class="lbl">CHOP</span><span class="grow"></span>
-        <button class="k sm chop-hit">AUTO CHOP</button><button class="k sm chop-8">÷8</button><button class="k sm chop-16">÷16</button><button class="k sm chop-clr">CLEAR</button>
+      <div class="row compact chop-row">
+        <span class="lbl">CHOP</span>
+        <button class="k xs chop-hit" title="Auto-detect hits">AUTO</button><button class="k xs chop-8">÷8</button><button class="k xs chop-16">÷16</button><button class="k xs chop-clr">CLEAR</button>
+        <span class="grow"></span>
+        <button class="k xs full-lv" title="Lock every pad hit to 100% velocity (keyboard, mouse & MIDI)">${LED}FULL LVL</button>
+        <button class="k xs clr-rec" title="Clear all recorded pad hits in this pattern (undoable with Ctrl+Z)">CLR REC</button>
       </div>
       <div class="pads main-pads"></div>
       <div class="row drag-row"><span class="lbl" title="Drag a chip onto a track in FL Studio, Ableton, Logic… Click = download">DRAG TO DAW</span><div class="drag-chips drag-sample"></div></div>

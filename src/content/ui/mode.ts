@@ -51,7 +51,7 @@ export function setPro(on: boolean, quiet = false) {
     if (perfKnob) perfKnob.render();
     S.mute = {}; S.solo = {}; liveMuteChanged(); renderMutes();
     setErasing(false);
-    S.bank = 'A'; S.levels.on = false; S.nr.on = false; S.fullLevel = false; S.nv = { param: 'off', val: 0 }; S.rec.armed = false; S.click = false; S.countIn = false;
+    S.bank = 'A'; S.levels.on = false; S.nr.on = false; S.nv = { param: 'off', val: 0 };
     if (S.song.on) {
       S.song.on = false; renderSong();
       if (S.playing) { stopBeat(); toggleBeat(); }

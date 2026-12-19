@@ -114,7 +114,7 @@ await section('boot', async () => {
   await wait(300);
   const modes = () => root$((r) => [...r.querySelectorAll('.modes button')].filter((b) => b.offsetParent).map((b) => b.dataset.tab).join(','));
   check('opens in simple mode: sample, beat, disk', (await modes()) === 'sample,beat,disk');
-  check('simple mode hides pro controls', await root$((r) => !r.querySelector('.t-rec').offsetParent && !r.querySelector('.rate').offsetParent && !r.querySelector('.perform').offsetParent));
+  check('simple mode hides pro controls', await root$((r) => !r.querySelector('.t-song').offsetParent && !r.querySelector('.rate').offsetParent && !r.querySelector('.perform').offsetParent && !!r.querySelector('.t-rec').offsetParent && !!r.querySelector('.t-click').offsetParent && !!r.querySelector('.clr-rec').offsetParent && !!r.querySelector('.sreset').offsetParent));
   await click('.pro-btn');
   check('PRO shows all 8 modes', (await modes()).split(',').length === 8);
   check('audio engine started when opened', await st('!!S.ctx'));
@@ -1649,7 +1649,8 @@ await section('mpc 2000 features', async () => {
   const rCap = await oneLine2('.page[data-page=sample] .row.compact');
   const rNr = await oneLine2('.col-pads .row.perform.pro.compact:nth-of-type(2)');
   const rNv = await oneLine2('.col-pads .nv-row');
-  check('new SAMPLE & PAD DECK rows fit cleanly on one line', rCap.ok && rNr.ok && rNv.ok, `cap:${rCap.spread} nr:${rNr.spread} nv:${rNv.spread}`);
+  const rChop = await oneLine2('.col-pads .chop-row');
+  check('new SAMPLE & PAD DECK rows fit cleanly on one line', rCap.ok && rNr.ok && rNv.ok && rChop.ok, `cap:${rCap.spread} nr:${rNr.spread} nv:${rNv.spread} chop:${rChop.spread}`);
 });
 
 await section('errors', async () => {
