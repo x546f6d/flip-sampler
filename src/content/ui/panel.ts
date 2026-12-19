@@ -110,6 +110,7 @@ export function initUiPanel() {
         <div class="row compact">
           <button class="k vinyl" title="On: pitch and speed move together like a record. Off: change them separately.">${LED}VINYL</button>
           <button class="k norm" title="Normalize sample loudness to -0.5 dB (undoable)">NORM</button>
+          <button class="k sreset" title="Reset sample pitch, speed, filter, crunch, reverse & selection (undoable)">RESET</button>
           <button class="k vintage pro" title="Classic sampler crunch presets">VINTAGE: OFF</button>
           <button class="k hq pro" title="VINYL off: smoother pitch / stretch on chords, pads and voices (a little softer on drums)">${LED}HQ</button>
           <button class="k fkeep pro" title="VINYL off: pitched vocals keep their natural voice instead of going chipmunk / giant">${LED}KEEP VOICE</button>
@@ -200,6 +201,7 @@ export function initUiPanel() {
         <label class="mini"><span class="lbl">DRUMS</span><input type="range" class="dvol" aria-label="Drums volume" min="0" max="1.5" step="0.01"></label>
         <label class="mini"><span class="lbl">SAMPLE</span><input type="range" class="svol" aria-label="Sample volume" min="0" max="1.5" step="0.01"></label>
         <label class="mini"><span class="lbl">KEYS</span><input type="range" class="kvol" aria-label="Keys volume" min="0" max="1.5" step="0.01"></label>
+        <label class="mini pro"><span class="lbl">CLICK</span><input type="range" class="cvol" aria-label="Metronome click volume" min="0" max="1.5" step="0.01"></label>
       </div>
       <div class="row pro"><span class="lbl">LOOP</span><button class="mb wide" data-track="loop" data-learn="mute.loop">M</button><button class="sb wide" data-track="loop" data-learn="solo.loop">S</button>
         <span class="lbl">KEYS</span><button class="mb wide" data-track="keys" data-learn="mute.keys">M</button><button class="sb wide" data-track="keys" data-learn="solo.keys">S</button>
@@ -299,6 +301,7 @@ export function initUiPanel() {
         <span class="grow"></span>
         <button class="k sm full-lv" title="Lock every pad hit to 100% velocity (keyboard, mouse & MIDI)">${LED}FULL LVL</button>
         <button class="k sm hold-erase" title="Hold while playing (or hold Backspace) + hold any pad to erase its hits in real time">${LED}ERASE</button>
+        <button class="k sm clr-rec" title="Clear all recorded pad hits in this pattern (undoable with Ctrl+Z)">CLR REC</button>
       </div>
       <div class="row nv-row pro compact">
         <span class="lbl" title="MPC Note Variation slider: modulate live hits & Note Repeat">VAR</span>

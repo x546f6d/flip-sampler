@@ -36,6 +36,14 @@ export function initUiWire() {
   on('.auto-4b', 'click', () => autoGrab(4));
   on('.mark-add', 'click', addMark);
   on('.norm', 'click', normalizeSample);
+  on('.sreset', 'click', () => {
+    snapshot();
+    S.pitch = 0; S.speed = 100; S.link = true; S.reverse = false; S.filter = 100;
+    S.rate = 100; S.bits = 16; S.hq = false; S.formant = false; S.formantShift = 0;
+    S.sel = [0, 1]; S.wview = [0, 1];
+    syncSampleControls(); drawWave(); process(); changed();
+    toast('Sample edits reset. UNDO reverts.');
+  });
   on('.recent', 'change', (e) => { const r = S.recent[+e.target.value]; e.target.value = ''; if (r) loadSample(r.src, r.name, { recent: false }); });
   on('.play', 'click', () => playSelection());
   on('.loopp', 'click', () => { S.loopPreview = !S.loopPreview; syncSampleControls(); if (S.preview) playSelection(true); });
@@ -103,6 +111,12 @@ export function initUiWire() {
     if (!S.playing) toast('Press PLAY, then hold ERASE + any pad to wipe its hits in real time.');
   });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => holdEr.addEventListener(t, () => setErasing(false)));
+  on('.clr-rec', 'click', () => {
+    const pat = curPat();
+    if (!pat.events.length) return toast(`No recorded pad hits in pattern ${S.cur}.`);
+    pat.events = []; touchPat(pat); renderGrid(); changed();
+    toast(`Recorded pad hits cleared from pattern ${S.cur}. Ctrl+Z undoes.`);
+  });
   on('.nv-p', 'change', (e) => { S.nv.param = e.target.value; syncPerform(); changed(); });
   on('.nv-val', 'input', (e) => { S.nv.val = +e.target.value; syncPerform(); });
   on('.nv-val', 'change', () => changed());
@@ -184,6 +198,7 @@ export function initUiWire() {
   on('.dvol', 'input', (e) => { S.drumVol = +e.target.value; syncBeatControls(); changed(); });
   on('.svol', 'input', (e) => { S.sampleVol = +e.target.value; syncBeatControls(); changed(); });
   on('.kvol', 'input', (e) => { S.keysVol = +e.target.value; syncBeatControls(); changed(); });
+  on('.cvol', 'input', (e) => { S.clickVol = +e.target.value; syncBeatControls(); changed(); });
   $$('.songadd').forEach((b) => b.addEventListener('click', () => { if (S.song.chain.length < 64) S.song.chain.push(b.dataset.pat); renderSong(); syncBeatControls(); changed(); }));
   on('.songdel', 'click', () => { S.song.chain.pop(); renderSong(); syncBeatControls(); changed(); });
   on('.songclr', 'click', () => { S.song.chain = []; renderSong(); syncBeatControls(); changed(); });

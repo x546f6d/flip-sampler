@@ -49,7 +49,7 @@ export function initUiPerform() {
   on('.z-out', 'click', () => zoomAt(center(), 2));
   on('.z-fit', 'click', () => setWaveView(0, 1));
   on('.z-sel', 'click', () => { const pad = (S.sel[1] - S.sel[0]) * 0.03; setWaveView(S.sel[0] - pad, S.sel[1] + pad); });
-  [['pitch', 'PITCH'], ['speed', 'SPEED'], ['formant-shift', 'FORMANT'], ['filter', 'FILTER'], ['rate', 'RATE'], ['bits', 'BITS'], ['swing', 'SWING'], ['hum', 'HUMANIZE'], ['dvol', 'DRUMS VOL'], ['svol', 'SAMPLE VOL'], ['kvol', 'KEYS VOL'], ['nv-val', 'NOTE VARIATION']]
+  [['pitch', 'PITCH'], ['speed', 'SPEED'], ['formant-shift', 'FORMANT'], ['filter', 'FILTER'], ['rate', 'RATE'], ['bits', 'BITS'], ['swing', 'SWING'], ['hum', 'HUMANIZE'], ['dvol', 'DRUMS VOL'], ['svol', 'SAMPLE VOL'], ['kvol', 'KEYS VOL'], ['cvol', 'CLICK VOL'], ['nv-val', 'NOTE VARIATION']]
     .forEach(([cls, label]) => {
       const el = $('.' + cls);
       el.dataset.learn = 'fader.' + cls;

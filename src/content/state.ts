@@ -21,7 +21,7 @@ export const S = {
   nv: { param: 'off', val: 0 }, erasing: false, countIn: false, marks: [] as { t: number; label: string }[],
   rec: { armed: false, q: 3, take: 0 }, held: new Map(), click: false, taps: [],
   bpm: 90, swing: 58, humanize: 3, playing: false, freeRun: false, timer: null, nextTime: 0, pos: 0, anchor: { time: 0, pos: 0 },
-  loopSample: false, loopBars: 2, drumVol: 0.9, sampleVol: 0.9, keysVol: 0.8,
+  loopSample: false, loopBars: 2, drumVol: 0.9, sampleVol: 0.9, keysVol: 0.8, clickVol: 1.0,
   exportBars: 4, exportFormat: 'wav16' as ExportFormat,
   fx: clone(FX.DEFAULTS),
   keys: {

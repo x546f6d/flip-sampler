@@ -233,12 +233,17 @@ export function duck(tgt, when) {
   });
 }
 export function click(when: number, accent = false) {
+  const vol = S.clickVol == null ? 1 : S.clickVol;
+  if (vol <= 0.001) return;
   const o = S.ctx.createOscillator();
-  o.frequency.value = accent ? 1760 : 1180;
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(accent ? 1650 : 1100, when);
+  o.frequency.exponentialRampToValueAtTime(accent ? 1200 : 820, when + 0.025);
   const g = S.ctx.createGain();
+  const pk = Math.min(1.2, (accent ? 0.78 : 0.5) * vol);
   g.gain.setValueAtTime(0.0001, when);
-  g.gain.linearRampToValueAtTime(accent ? 0.3 : 0.18, when + 0.002);
-  g.gain.setTargetAtTime(0, when + 0.004, 0.012);
+  g.gain.linearRampToValueAtTime(pk, when + 0.001);
+  g.gain.setTargetAtTime(0.0001, when + 0.003, 0.016);
   o.connect(g); g.connect(S.ctx.destination);
-  o.start(when); o.stop(when + 0.08);
+  o.start(when); o.stop(when + 0.09);
 }

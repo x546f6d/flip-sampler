@@ -31,7 +31,7 @@ export function snapshotState(): Record<string, any> {
     kitId: S.kitId, labels: S.labels, patterns: S.patterns, cur: S.cur, song: S.song, padParams: S.padParams,
     sel: S.sel, markers: S.markers, pitch: S.pitch, speed: S.speed, link: S.link, reverse: S.reverse, filter: S.filter,
     rate: S.rate, bits: S.bits, loopSample: S.loopSample, loopBars: S.loopBars, drumVol: S.drumVol, sampleVol: S.sampleVol,
-    keysVol: S.keysVol, fx: S.fx, mute: S.mute, solo: S.solo, snap: S.snap, exportBars: S.exportBars, exportFormat: S.exportFormat, patternEdited: S.patternEdited, bank: S.bank, levels: S.levels, nr: S.nr, fullLevel: S.fullLevel, nv: S.nv,
+    keysVol: S.keysVol, clickVol: S.clickVol, fx: S.fx, mute: S.mute, solo: S.solo, snap: S.snap, exportBars: S.exportBars, exportFormat: S.exportFormat, patternEdited: S.patternEdited, bank: S.bank, levels: S.levels, nr: S.nr, fullLevel: S.fullLevel, nv: S.nv,
     rec: { q: S.rec.q }, click: S.click, countIn: S.countIn, grooveOn: S.grooveOn, groove: S.groove, hq: S.hq, formant: S.formant, formantShift: S.formantShift,
     keys: {
       style: S.keys.style, source: S.keys.source, bars: S.keys.bars, keyOverride: S.keys.keyOverride, layers: S.keys.layers,
@@ -50,7 +50,7 @@ function snapshotAudio() {
 export function applyState(st) {
   if (!st) return;
   const pick = ['bpm', 'swing', 'humanize', 'cur', 'sel', 'markers', 'pitch', 'speed', 'link', 'reverse', 'filter', 'rate', 'bits',
-    'loopSample', 'loopBars', 'drumVol', 'sampleVol', 'keysVol', 'exportBars', 'patternEdited', 'bank', 'click', 'countIn', 'fullLevel', 'mute', 'solo', 'snap', 'grooveOn', 'groove', 'hq', 'formant', 'formantShift'];
+    'loopSample', 'loopBars', 'drumVol', 'sampleVol', 'keysVol', 'clickVol', 'exportBars', 'patternEdited', 'bank', 'click', 'countIn', 'fullLevel', 'mute', 'solo', 'snap', 'grooveOn', 'groove', 'hq', 'formant', 'formantShift'];
   pick.forEach((k) => { if (st[k] !== undefined) S[k] = clone(st[k]); });
   if (st.nv) S.nv = { param: st.nv.param || 'off', val: Number(st.nv.val) || 0 };
   if (st.exportFormat !== undefined) S.exportFormat = FORMATS.formatInfo(st.exportFormat).id;

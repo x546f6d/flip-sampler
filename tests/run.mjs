@@ -1625,7 +1625,21 @@ await section('mpc 2000 features', async () => {
   check('Smart 2B auto-grab frames a 2-bar loop & keeps manual TAP', ag.bars === 2 && ag.bpm >= 50 && ag.bpm <= 200 && ag.sel[1] > ag.sel[0] && tapVisible, `${ag.bpm} BPM, sel ${ag.sel.map((x) => x.toFixed(2)).join('..')}`);
   await S(() => document.querySelector('video').pause());
 
-  // 9. New compact rows stay single-line
+  // 9. Sample RESET, Pad Deck CLR REC, and CLICK volume slider
+  await tab('sample');
+  await S(() => { const S = window.__crate; S.pitch = -5; S.filter = 50; S.reverse = true; S.patterns.A.events = [{ t: 0, k: 'chop', i: 0, v: 1, take: 1 }]; });
+  await click('.sreset');
+  await processed();
+  check('SAMPLE RESET resets pitch, filter, reverse & selection', await st('S.pitch === 0 && S.filter === 100 && !S.reverse && S.sel[0] === 0 && S.sel[1] === 1'));
+  await click('.clr-rec');
+  check('PAD DECK CLR REC clears recorded pad hits', (await st('S.patterns.A.events.length')) === 0);
+  await tab('beat');
+  await setRange('cvol', 1.4);
+  check('CLICK volume slider updates metronome level', near(await st('S.clickVol'), 1.4, 0.02));
+  await setRange('cvol', 1.0);
+  await tab('sample');
+
+  // 10. New compact rows stay single-line
   const oneLine2 = (sel) => root$((r, s) => {
     const row = r.querySelector(s);
     const kids = [...row.children].filter((el) => el.offsetParent && !el.classList.contains('grow'));

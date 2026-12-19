@@ -72,6 +72,7 @@ export function syncBeatControls() {
   $('.loops').classList.toggle('on', S.loopSample);
   $('.bars').value = String(S.loopBars);
   $('.dvol').value = S.drumVol; $('.svol').value = S.sampleVol; $('.kvol').value = S.keysVol;
+  const cv = $('.cvol'); if (cv) cv.value = S.clickVol;
   $('.ebars').value = String(S.exportBars);
   const fi = FORMATS.formatInfo(S.exportFormat);
   const efmt = $('.efmt');
