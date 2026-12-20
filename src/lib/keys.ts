@@ -354,9 +354,11 @@ function voice(ctx, dest, inst, midi, when, dur, vel = 0.8, tune = 0) {
   const amp = ctx.createGain();
   amp.connect(dest);
   const g = amp.gain;
+  const oscs: OscillatorNode[] = [];
   const osc = (type, freq, detune = 0) => {
     const o = ctx.createOscillator();
     o.type = type; o.frequency.value = freq; o.detune.value = detune;
+    oscs.push(o);
     return o;
   };
   const stopAll = (nodes, t) => nodes.forEach((n) => { n.start(when); n.stop(t); });
@@ -441,6 +443,19 @@ function voice(ctx, dest, inst, midi, when, dur, vel = 0.8, tune = 0) {
     g.setTargetAtTime(0, end, 0.04);
     stopAll([o, o2], end + 0.4);
   }
+  return (t: number) => {
+    try {
+      if (t <= when) {
+        g.cancelScheduledValues(0);
+        g.setValueAtTime(0, Math.max(0, t));
+        oscs.forEach((o) => { try { o.stop(when + 0.001); } catch (e) { /* noop */ } });
+        return;
+      }
+      g.cancelScheduledValues(t);
+      g.setTargetAtTime(0, t, 0.005);
+    } catch (e) { /* noop */ }
+    oscs.forEach((o) => { try { o.stop(t + 0.03); } catch (e) { /* noop */ } });
+  };
 }
 
 // ------------------------------------------------------------ MIDI

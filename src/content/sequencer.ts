@@ -91,6 +91,7 @@ export function startLoop(tgt, when, offset = 0) {
   tgt.v.loop = n;
   n.onended = () => { if (tgt.v.loop === n) tgt.v.loop = null; };
 }
+const activeKeyVoices = new Set<(t: number) => void>();
 export function scheduleStep(tgt: Target, gpos: number, t: number, opts: StepOpts = ALL) {
   const live = tgt === S.live;
   const L = locate(gpos, live);
@@ -148,7 +149,11 @@ export function scheduleStep(tgt: Target, gpos: number, t: number, opts: StepOpt
         for (const e of evs) {
           if (!S.keys.layers[e.part]) continue;
           const when = Math.max(tgt.ctx.currentTime, t + sw + e.frac * sd + (e.off || 0) + hum(40) * 0.5);
-          KEYS.voice(tgt.ctx, tgt.keysBus, keysSound(e.part), e.m, when, e.d * 4 * sd, e.v, S.keys.tune);
+          const stopK = KEYS.voice(tgt.ctx, tgt.keysBus, keysSound(e.part), e.m, when, e.d * 4 * sd, e.v, S.keys.tune);
+          if (live && stopK) {
+            activeKeyVoices.add(stopK);
+            setTimeout(() => activeKeyVoices.delete(stopK), Math.max(100, (when - tgt.ctx.currentTime + e.d * 4 * sd + 2.2) * 1000));
+          }
         }
       }
     }
@@ -255,6 +260,8 @@ export function stopBeat() {
   stopCratePreview();
   const now = S.ctx.currentTime;
   ['loop', 'open'].forEach((k) => { if (S.live.v[k]) { try { S.live.v[k].stop(now + 0.01); } catch (e) { /* noop */ } S.live.v[k] = null; } });
+  activeKeyVoices.forEach((stopK) => stopK(now));
+  activeKeyVoices.clear();
   Object.values(S.live.v.choke).forEach((list) => list.forEach((v) => v.kill(now)));
   S.live.v.choke = {};
   showPosition(null, -1);
